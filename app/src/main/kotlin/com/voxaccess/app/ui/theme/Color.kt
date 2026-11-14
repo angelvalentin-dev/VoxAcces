@@ -1,8 +1,9 @@
-// Definición de colores principales de la paleta accesible
+// Paletas de colores estándar y de alto contraste extremo
 package com.voxaccess.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
+// Colores del tema oscuro estándar
 val FondoOscuro = Color(0xFF0B0F19)
 val SuperficieOscura = Color(0xFF131C2E)
 val VarianteSuperficieOscura = Color(0xFF1E293B)
@@ -15,3 +16,64 @@ val VerdeVoxOscuro = Color(0xFF059669)
 val TextoBlanco = Color(0xFFFFFFFF)
 val TextoGris = Color(0xFF94A3B8)
 val TextoOscuroSobreNaranja = Color(0xFF0F172A)
+
+// Colores del tema de alto contraste extremo
+val FondoAltoContraste = Color(0xFF000000)
+val AmarilloAltoContraste = Color(0xFFFFD000)
+val AmarilloAltoContrasteResaltado = Color(0xFFE5B800)
+val VerdeAltoContraste = Color(0xFF00E676)
+val TextoGrisAltoContraste = Color(0xFFE2E8F0)
+val TextoNegroAltoContraste = Color(0xFF000000)
+val BordeAltoContraste = Color(0xFFFFFFFF)
+val DivisorAltoContraste = Color(0xFF808080)
+
+// Conjunto unificado de colores de la interfaz
+data class PaletaColoresVox(
+    val fondo: Color,
+    val superficie: Color,
+    val varianteSuperficie: Color,
+    val primario: Color,
+    val primarioResaltado: Color,
+    val secundario: Color,
+    val textoPrincipal: Color,
+    val textoSecundario: Color,
+    val textoSobreAcento: Color,
+    val bordeSuperficie: Color,
+    val divisor: Color,
+    val esAltoContraste: Boolean
+)
+
+val PaletaEstandar = PaletaColoresVox(
+    fondo = FondoOscuro,
+    superficie = SuperficieOscura,
+    varianteSuperficie = VarianteSuperficieOscura,
+    primario = NaranjaVox,
+    primarioResaltado = NaranjaVoxResaltado,
+    secundario = VerdeVox,
+    textoPrincipal = TextoBlanco,
+    textoSecundario = TextoGris,
+    textoSobreAcento = TextoOscuroSobreNaranja,
+    bordeSuperficie = Color.Transparent,
+    divisor = VarianteSuperficieOscura,
+    esAltoContraste = false
+)
+
+val PaletaAltoContraste = PaletaColoresVox(
+    fondo = FondoAltoContraste,
+    superficie = FondoAltoContraste,
+    varianteSuperficie = FondoAltoContraste,
+    primario = AmarilloAltoContraste,
+    primarioResaltado = AmarilloAltoContrasteResaltado,
+    secundario = VerdeAltoContraste,
+    textoPrincipal = TextoBlanco,
+    textoSecundario = TextoGrisAltoContraste,
+    textoSobreAcento = TextoNegroAltoContraste,
+    bordeSuperficie = BordeAltoContraste,
+    divisor = DivisorAltoContraste,
+    esAltoContraste = true
+)
+
+// Devuelve la paleta según el modo de contraste activo
+fun obtenerPaletaColores(altoContraste: Boolean): PaletaColoresVox {
+    return if (altoContraste) PaletaAltoContraste else PaletaEstandar
+}

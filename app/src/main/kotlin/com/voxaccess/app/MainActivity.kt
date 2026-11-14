@@ -22,13 +22,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import com.voxaccess.app.ui.components.VoxBottomBar
 import com.voxaccess.app.ui.components.VoxPantalla
 import com.voxaccess.app.ui.screens.AjustesScreen
 import com.voxaccess.app.ui.screens.EntradaScreen
 import com.voxaccess.app.ui.screens.ReproductorScreen
-import com.voxaccess.app.ui.theme.FondoOscuro
+import com.voxaccess.app.ui.theme.ESCALA_TEXTO_MINIMA
+import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.VoxAccessTheme
 import com.voxaccess.app.ui.viewmodel.MainViewModel
 import java.util.Locale
@@ -44,7 +46,14 @@ class MainActivity : ComponentActivity() {
         procesarIntencion(intent)
 
         setContent {
-            VoxAccessTheme {
+            val escalaTexto by modeloVista.escalaTexto.collectAsState(initial = ESCALA_TEXTO_MINIMA)
+            val altoContrasteActivo by modeloVista.altoContrasteActivo.collectAsState(initial = false)
+
+            VoxAccessTheme(
+                altoContraste = altoContrasteActivo,
+                escalaTexto = escalaTexto
+            ) {
+                val colores = TemaVox.colores
                 val pantallaActual by modeloVista.pantallaActual.collectAsState()
                 val cargando by modeloVista.cargando.collectAsState()
                 val mensajeEstado by modeloVista.mensajeEstado.collectAsState()
@@ -58,6 +67,14 @@ class MainActivity : ComponentActivity() {
                 val nombreVozMostrado by modeloVista.nombreVozMostrado.collectAsState()
                 val vocesDisponibles by modeloVista.vocesDisponibles.collectAsState()
                 val cargandoVoces by modeloVista.cargandoVoces.collectAsState()
+
+                LaunchedEffect(colores.fondo) {
+                    val colorBarra = colores.fondo.toArgb()
+                    @Suppress("DEPRECATION")
+                    window.statusBarColor = colorBarra
+                    @Suppress("DEPRECATION")
+                    window.navigationBarColor = colorBarra
+                }
 
                 var permisoNotificacionSolicitado by rememberSaveable { mutableStateOf(false) }
 
@@ -104,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Scaffold(
-                    containerColor = FondoOscuro,
+                    containerColor = colores.fondo,
                     bottomBar = {
                         VoxBottomBar(
                             pantallaActual = pantallaActual,
@@ -178,6 +195,8 @@ class MainActivity : ComponentActivity() {
                                 velocidadInicial = velocidadInicial,
                                 hapticoActivo = hapticoActivo,
                                 vozNaturalActiva = vozNaturalActiva,
+                                escalaTexto = escalaTexto,
+                                altoContrasteActivo = altoContrasteActivo,
                                 nombreVozSeleccionada = nombreVozMostrado,
                                 idVozSeleccionada = vozSeleccionada,
                                 vocesDisponibles = vocesDisponibles,
@@ -190,6 +209,12 @@ class MainActivity : ComponentActivity() {
                                 },
                                 alCambiarVozNaturalActiva = { activa ->
                                     modeloVista.cambiarVozNaturalActiva(activa)
+                                },
+                                alCambiarEscalaTexto = { nuevaEscala ->
+                                    modeloVista.cambiarEscalaTexto(nuevaEscala)
+                                },
+                                alCambiarAltoContrasteActivo = { activo ->
+                                    modeloVista.cambiarAltoContrasteActivo(activo)
                                 },
                                 alSeleccionarVoz = { voz ->
                                     modeloVista.seleccionarVoz(voz)

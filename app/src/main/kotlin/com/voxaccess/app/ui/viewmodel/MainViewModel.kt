@@ -49,6 +49,8 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     val vozNaturalActiva = preferencias.flujoVozNaturalActiva
     val idVozSeleccionada = preferencias.flujoVozSeleccionada
     val vozSeleccionada = idVozSeleccionada
+    val escalaTexto = preferencias.flujoEscalaTexto
+    val altoContrasteActivo = preferencias.flujoAltoContraste
 
     val vocesDisponibles: StateFlow<List<InformacionVoz>> = controladorTTS.vocesInfoDisponibles
 
@@ -190,6 +192,18 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     fun seleccionarVoz(idVoz: String) {
         viewModelScope.launch {
             preferencias.guardarVozSeleccionada(idVoz)
+        }
+    }
+
+    fun cambiarEscalaTexto(nuevaEscala: Float) {
+        viewModelScope.launch {
+            preferencias.guardarEscalaTexto(nuevaEscala)
+        }
+    }
+
+    fun cambiarAltoContrasteActivo(activo: Boolean) {
+        viewModelScope.launch {
+            preferencias.guardarAltoContraste(activo)
         }
     }
 

@@ -20,9 +20,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.voxaccess.app.ui.theme.*
+import com.voxaccess.app.ui.theme.TemaVox
+import com.voxaccess.app.ui.theme.escalar
 
 // Pestañas principales de navegación
 enum class VoxPantalla(val titulo: String, val icono: ImageVector) {
@@ -38,22 +40,25 @@ fun VoxBottomBar(
     alSeleccionarPantalla: (VoxPantalla) -> Unit,
     modificador: Modifier = Modifier
 ) {
+    val colores = TemaVox.colores
+    val escalaBarra = TemaVox.escalaBarra
+
     Row(
         modifier = modificador
             .fillMaxWidth()
-            .background(FondoOscuro)
+            .background(colores.fondo)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         VoxPantalla.values().forEach { pantalla ->
             val seleccionada = pantalla == pantallaActual
-            val colorFondo = if (seleccionada) NaranjaVox else VarianteSuperficieOscura
-            val colorContenido = if (seleccionada) TextoOscuroSobreNaranja else TextoBlanco
+            val colorFondo = if (seleccionada) colores.primario else colores.varianteSuperficie
+            val colorContenido = if (seleccionada) colores.textoSobreAcento else colores.textoPrincipal
 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(68.dp)
+                    .heightIn(min = 68.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colorFondo)
                     .clickable(
@@ -63,7 +68,8 @@ fun VoxBottomBar(
                     .semantics {
                         contentDescription = "Pestaña ${pantalla.titulo.lowercase()}"
                         selected = seleccionada
-                    },
+                    }
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -80,9 +86,12 @@ fun VoxBottomBar(
                     Text(
                         text = pantalla.titulo,
                         color = colorContenido,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp.escalar(escalaBarra),
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        letterSpacing = if (escalaBarra > 1.15f) 0.1.sp else 0.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

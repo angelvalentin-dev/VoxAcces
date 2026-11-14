@@ -3,6 +3,7 @@ package com.voxaccess.app.ui.screens
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FormatListBulleted
@@ -50,7 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxaccess.app.audio.EstadoReproductor
 import com.voxaccess.app.ui.components.VoxHeader
-import com.voxaccess.app.ui.theme.*
+import com.voxaccess.app.ui.theme.TemaVox
+import com.voxaccess.app.ui.theme.escalar
 import com.voxaccess.core.model.Oracion
 import kotlin.math.abs
 
@@ -88,6 +92,8 @@ fun ReproductorScreen(
     alVibrarToque: () -> Unit,
     modificador: Modifier = Modifier
 ) {
+    val colores = TemaVox.colores
+    val escala = TemaVox.escalaTexto
     val estaReproduciendo = estado.reproduciendo
     val velocidadFormateada = String.format("%.2fx", estado.velocidad)
         .replace(".00x", ".0x")
@@ -102,7 +108,7 @@ fun ReproductorScreen(
     Column(
         modifier = modificador
             .fillMaxSize()
-            .background(FondoOscuro)
+            .background(colores.fondo)
     ) {
         VoxHeader(subtitulo = "Reproductor")
 
@@ -117,19 +123,29 @@ fun ReproductorScreen(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .clip(RoundedCornerShape(28.dp))
-                    .background(if (estaReproduciendo) VerdeVox else VarianteSuperficieOscura)
+                    .background(if (estaReproduciendo) colores.secundario else colores.varianteSuperficie)
+                    .then(
+                        if (!estaReproduciendo && colores.esAltoContraste) {
+                            Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(28.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
                     .semantics(mergeDescendants = true) {
                         contentDescription = "$textoEstado, velocidad $velocidadFormateada"
-                    },
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "$textoEstado ($velocidadFormateada)",
-                    color = if (estaReproduciendo) TextoOscuroSobreNaranja else TextoBlanco,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
+                    color = if (estaReproduciendo) colores.textoSobreAcento else colores.textoPrincipal,
+                    fontSize = 20.sp.escalar(escala),
+                    lineHeight = 24.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -138,7 +154,14 @@ fun ReproductorScreen(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .background(VarianteSuperficieOscura)
+                        .background(colores.varianteSuperficie)
+                        .then(
+                            if (colores.esAltoContraste) {
+                                Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(28.dp))
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable(
                             role = Role.Button,
                             onClickLabel = "Ver lista de oraciones",
@@ -155,7 +178,7 @@ fun ReproductorScreen(
                     Icon(
                         imageVector = Icons.Default.FormatListBulleted,
                         contentDescription = null,
-                        tint = NaranjaVox,
+                        tint = colores.primario,
                         modifier = Modifier.size(28.dp)
                     )
                 }
@@ -168,8 +191,16 @@ fun ReproductorScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .weight(1f)
+                .heightIn(min = 160.dp)
                 .clip(RoundedCornerShape(24.dp))
-                .background(SuperficieOscura)
+                .background(colores.superficie)
+                .then(
+                    if (colores.esAltoContraste) {
+                        Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(24.dp))
+                    } else {
+                        Modifier
+                    }
+                )
                 .then(
                     if (lectorActivo) {
                         Modifier
@@ -252,7 +283,7 @@ fun ReproductorScreen(
                 Icon(
                     imageVector = Icons.Default.SwapVert,
                     contentDescription = null,
-                    tint = TextoGris,
+                    tint = colores.textoSecundario,
                     modifier = Modifier.size(32.dp)
                 )
 
@@ -260,37 +291,44 @@ fun ReproductorScreen(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
                 ) {
                     if (tituloArticulo.isNotBlank()) {
                         Text(
                             text = tituloArticulo,
-                            color = NaranjaVox,
-                            fontSize = 16.sp,
+                            color = colores.primario,
+                            fontSize = 16.sp.escalar(escala),
+                            lineHeight = 22.sp.escalar(escala),
                             fontWeight = FontWeight.SemiBold,
                             textAlign = TextAlign.Center,
-                            maxLines = 2,
+                            maxLines = 3,
                             modifier = Modifier.semantics { heading() }
                         )
                         Spacer(modifier = Modifier.height(12.dp))
                     }
+                    val tamanoBaseOracion = if (estado.oracionActualTexto.length > 80) 22.sp else 28.sp
                     Text(
                         text = estado.oracionActualTexto.ifBlank {
                             "Aún no hay artículo. Ve a la pestaña Entrada."
                         },
-                        color = TextoBlanco,
-                        fontSize = if (estado.oracionActualTexto.length > 80) 22.sp else 28.sp,
+                        color = colores.textoPrincipal,
+                        fontSize = tamanoBaseOracion.escalar(escala),
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
-                        lineHeight = 36.sp
+                        lineHeight = (tamanoBaseOracion.value * 1.3f).sp.escalar(escala)
                     )
                     if (estado.totalOraciones > 0) {
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = "Oración ${estado.indiceOracionActual + 1} de ${estado.totalOraciones}",
-                            color = TextoGris,
-                            fontSize = 16.sp
+                            color = colores.textoSecundario,
+                            fontSize = 16.sp.escalar(escala),
+                            lineHeight = 22.sp.escalar(escala),
+                            textAlign = TextAlign.Center
                         )
                     }
                 }
@@ -298,7 +336,7 @@ fun ReproductorScreen(
                 Icon(
                     imageVector = Icons.Default.SwapHoriz,
                     contentDescription = null,
-                    tint = TextoGris,
+                    tint = colores.textoSecundario,
                     modifier = Modifier.size(32.dp)
                 )
             }
@@ -312,23 +350,54 @@ fun ReproductorScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            BotonControl(Icons.Default.Remove, "Disminuir velocidad", VarianteSuperficieOscura, TextoBlanco, Modifier.weight(1f)) {
+            BotonControl(
+                icono = Icons.Default.Remove,
+                descripcion = "Disminuir velocidad",
+                fondo = colores.varianteSuperficie,
+                tinte = colores.textoPrincipal,
+                borde = if (colores.esAltoContraste) colores.bordeSuperficie else Color.Transparent,
+                modificador = Modifier.weight(1f)
+            ) {
                 alVibrarToque(); alDisminuirVelocidad()
             }
-            BotonControl(Icons.Default.SkipPrevious, "Oración anterior", VarianteSuperficieOscura, TextoBlanco, Modifier.weight(1f)) {
+            BotonControl(
+                icono = Icons.Default.SkipPrevious,
+                descripcion = "Oración anterior",
+                fondo = colores.varianteSuperficie,
+                tinte = colores.textoPrincipal,
+                borde = if (colores.esAltoContraste) colores.bordeSuperficie else Color.Transparent,
+                modificador = Modifier.weight(1f)
+            ) {
                 alVibrarToque(); alAnteriorOracion()
             }
             BotonControl(
-                if (estaReproduciendo) Icons.Default.Pause else Icons.Default.PlayArrow,
-                if (estaReproduciendo) "Pausar lectura" else "Reanudar lectura",
-                NaranjaVox, TextoOscuroSobreNaranja, Modifier.weight(1.3f)
+                icono = if (estaReproduciendo) Icons.Default.Pause else Icons.Default.PlayArrow,
+                descripcion = if (estaReproduciendo) "Pausar lectura" else "Reanudar lectura",
+                fondo = colores.primario,
+                tinte = colores.textoSobreAcento,
+                borde = Color.Transparent,
+                modificador = Modifier.weight(1.3f)
             ) {
                 alVibrarToque(); alAlternarPausa()
             }
-            BotonControl(Icons.Default.SkipNext, "Oración siguiente", VarianteSuperficieOscura, TextoBlanco, Modifier.weight(1f)) {
+            BotonControl(
+                icono = Icons.Default.SkipNext,
+                descripcion = "Oración siguiente",
+                fondo = colores.varianteSuperficie,
+                tinte = colores.textoPrincipal,
+                borde = if (colores.esAltoContraste) colores.bordeSuperficie else Color.Transparent,
+                modificador = Modifier.weight(1f)
+            ) {
                 alVibrarToque(); alSiguienteOracion()
             }
-            BotonControl(Icons.Default.Add, "Aumentar velocidad", VarianteSuperficieOscura, TextoBlanco, Modifier.weight(1f)) {
+            BotonControl(
+                icono = Icons.Default.Add,
+                descripcion = "Aumentar velocidad",
+                fondo = colores.varianteSuperficie,
+                tinte = colores.textoPrincipal,
+                borde = if (colores.esAltoContraste) colores.bordeSuperficie else Color.Transparent,
+                modificador = Modifier.weight(1f)
+            ) {
                 alVibrarToque(); alAumentarVelocidad()
             }
         }
@@ -337,12 +406,30 @@ fun ReproductorScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 140.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp, vertical = 8.dp)
-                .clearAndSetSemantics { }
+                .clearAndSetSemantics { },
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text("Un toque: pausa o reanuda", color = TextoBlanco, fontSize = 16.sp)
-            Text("Deslizar izq/der: oración siguiente/anterior", color = TextoBlanco, fontSize = 16.sp)
-            Text("Deslizar arriba/abajo: velocidad", color = TextoBlanco, fontSize = 16.sp)
+            Text(
+                text = "Un toque: pausa o reanuda",
+                color = colores.textoPrincipal,
+                fontSize = 15.sp.escalar(escala),
+                lineHeight = 20.sp.escalar(escala)
+            )
+            Text(
+                text = "Deslizar izq/der: oración siguiente/anterior",
+                color = colores.textoPrincipal,
+                fontSize = 15.sp.escalar(escala),
+                lineHeight = 20.sp.escalar(escala)
+            )
+            Text(
+                text = "Deslizar arriba/abajo: velocidad",
+                color = colores.textoPrincipal,
+                fontSize = 15.sp.escalar(escala),
+                lineHeight = 20.sp.escalar(escala)
+            )
         }
     }
 
@@ -353,19 +440,29 @@ fun ReproductorScreen(
         )
         ModalBottomSheet(
             onDismissRequest = { mostrarListaOraciones = false },
-            containerColor = SuperficieOscura,
-            contentColor = TextoBlanco
+            containerColor = colores.superficie,
+            contentColor = colores.textoPrincipal
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .then(
+                        if (colores.esAltoContraste) {
+                            Modifier
+                                .border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(18.dp))
+                                .padding(14.dp)
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Text(
                     text = "Oraciones del artículo (${oraciones.size})",
-                    fontSize = 20.sp,
+                    fontSize = 20.sp.escalar(escala),
+                    lineHeight = 26.sp.escalar(escala),
                     fontWeight = FontWeight.Bold,
-                    color = TextoBlanco,
+                    color = colores.textoPrincipal,
                     modifier = Modifier.semantics { heading() }
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -382,7 +479,14 @@ fun ReproductorScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (activa) NaranjaVox else VarianteSuperficieOscura)
+                                .background(if (activa) colores.primario else colores.varianteSuperficie)
+                                .then(
+                                    if (!activa && colores.esAltoContraste) {
+                                        Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(12.dp))
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .clickable(
                                     role = Role.Button,
                                     onClickLabel = "Leer desde la oración ${indice + 1}"
@@ -400,8 +504,9 @@ fun ReproductorScreen(
                         ) {
                             Text(
                                 text = "${indice + 1}. ${oracion.textoPlano}",
-                                color = if (activa) TextoOscuroSobreNaranja else TextoBlanco,
-                                fontSize = 16.sp,
+                                color = if (activa) colores.textoSobreAcento else colores.textoPrincipal,
+                                fontSize = 16.sp.escalar(escala),
+                                lineHeight = 22.sp.escalar(escala),
                                 fontWeight = if (activa) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -419,6 +524,7 @@ private fun BotonControl(
     descripcion: String,
     fondo: Color,
     tinte: Color,
+    borde: Color,
     modificador: Modifier = Modifier,
     alHacerClic: () -> Unit
 ) {
@@ -428,6 +534,13 @@ private fun BotonControl(
             .height(64.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(fondo)
+            .then(
+                if (borde != Color.Transparent) {
+                    Modifier.border(1.5.dp, borde, RoundedCornerShape(16.dp))
+                } else {
+                    Modifier
+                }
+            )
             .clickable(role = Role.Button, onClickLabel = descripcion, onClick = alHacerClic)
             .semantics { contentDescription = descripcion },
         contentAlignment = Alignment.Center

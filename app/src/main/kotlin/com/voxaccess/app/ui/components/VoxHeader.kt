@@ -14,8 +14,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxaccess.app.R
-import com.voxaccess.app.ui.theme.NaranjaVox
-import com.voxaccess.app.ui.theme.TextoBlanco
+import com.voxaccess.app.ui.theme.TemaVox
+import com.voxaccess.app.ui.theme.escalar
 
 // Encabezado principal con el logotipo de la aplicación
 @Composable
@@ -23,6 +23,9 @@ fun VoxHeader(
     subtitulo: String,
     modificador: Modifier = Modifier
 ) {
+    val colores = TemaVox.colores
+    val escalaBarra = TemaVox.escalaBarra
+
     Row(
         modifier = modificador
             .fillMaxWidth()
@@ -42,15 +45,15 @@ fun VoxHeader(
         Column {
             Text(
                 text = "VOXACCESS",
-                color = TextoBlanco,
-                fontSize = 18.sp,
+                color = colores.textoPrincipal,
+                fontSize = 18.sp.escalar(escalaBarra),
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 1.sp
             )
             Text(
                 text = subtitulo,
-                color = NaranjaVox,
-                fontSize = 14.sp,
+                color = colores.primario,
+                fontSize = 14.sp.escalar(escalaBarra),
                 fontWeight = FontWeight.SemiBold
             )
         }
