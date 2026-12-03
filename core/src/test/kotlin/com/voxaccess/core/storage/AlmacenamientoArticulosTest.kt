@@ -26,22 +26,45 @@ class AlmacenamientoArticulosTest {
 
         almacenamiento.guardar(articulo, "<html><body>HTML Original</body></html>")
 
-        val recuperado = almacenamiento.obtenerPorId("test-123")
+        // Simular cierre forzado y recuperación en nueva instancia sin conexión
+        val almacenamientoReiniciado = AlmacenamientoArticulos(tempFolder.root)
+
+        val recuperado = almacenamientoReiniciado.obtenerPorId("test-123")
         assertNotNull(recuperado)
         assertEquals("Noticia de prueba", recuperado!!.titulo)
         assertEquals(articulo.urlOriginal, recuperado.urlOriginal)
 
-        val ultimo = almacenamiento.obtenerUltimo()
+        val ultimo = almacenamientoReiniciado.obtenerUltimo()
         assertNotNull(ultimo)
         assertEquals("test-123", ultimo!!.id)
 
-        val html = almacenamiento.obtenerHtmlOriginal("test-123")
+        val html = almacenamientoReiniciado.obtenerHtmlOriginal("test-123")
         assertEquals("<html><body>HTML Original</body></html>", html)
 
-        val lista = almacenamiento.listarTodos()
+        val lista = almacenamientoReiniciado.listarTodos()
         assertEquals(1, lista.size)
 
-        almacenamiento.eliminar("test-123")
-        assertNull(almacenamiento.obtenerPorId("test-123"))
+        almacenamientoReiniciado.eliminar("test-123")
+        assertNull(almacenamientoReiniciado.obtenerPorId("test-123"))
+        assertNull(almacenamientoReiniciado.obtenerUltimo())
+    }
+
+    @Test
+    fun testEliminarTodosLosArticulosGuardados() {
+        val almacenamiento = AlmacenamientoArticulos(tempFolder.root)
+        almacenamiento.guardar(
+            ArticuloWeb(id = "a1", urlOriginal = "https://a.com", titulo = "A", textoCompleto = "Texto A"),
+            "<html>A</html>"
+        )
+        almacenamiento.guardar(
+            ArticuloWeb(id = "a2", urlOriginal = "https://b.com", titulo = "B", textoCompleto = "Texto B"),
+            "<html>B</html>"
+        )
+
+        assertEquals(2, almacenamiento.listarTodos().size)
+        val eliminados = almacenamiento.eliminarTodos()
+        assertEquals(2, eliminados)
+        assertTrue(almacenamiento.listarTodos().isEmpty())
+        assertNull(almacenamiento.obtenerUltimo())
     }
 }

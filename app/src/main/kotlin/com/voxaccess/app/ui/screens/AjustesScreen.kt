@@ -11,6 +11,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -25,11 +29,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxaccess.app.audio.InformacionVoz
+import com.voxaccess.app.preferences.PreferenciasApp
 import com.voxaccess.app.ui.components.VoxHeader
 import com.voxaccess.app.ui.theme.*
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Pantalla de configuración de voz, velocidad y accesibilidad visual
+// Pantalla de configuración de voz, velocidad, accesibilidad visual y privacidad
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AjustesScreen(
@@ -42,12 +48,17 @@ fun AjustesScreen(
     idVozSeleccionada: String,
     vocesDisponibles: List<InformacionVoz>,
     cargandoVoces: Boolean,
+    mensajeAjustes: String?,
     alCambiarVelocidadInicial: (Float) -> Unit,
+    alRestablecerVelocidad: () -> Unit,
     alCambiarHapticoActivo: (Boolean) -> Unit,
     alCambiarVozNaturalActiva: (Boolean) -> Unit,
     alCambiarEscalaTexto: (Float) -> Unit,
     alCambiarAltoContrasteActivo: (Boolean) -> Unit,
     alSeleccionarVoz: (String) -> Unit,
+    alProbarVoz: (String) -> Unit,
+    alBorrarArticulosGuardados: () -> Unit,
+    alAbrirBienvenida: () -> Unit,
     alAbrirAjustesTTS: () -> Unit,
     alVibrarToque: () -> Unit,
     modificador: Modifier = Modifier
@@ -55,6 +66,7 @@ fun AjustesScreen(
     val colores = TemaVox.colores
     val escala = TemaVox.escalaTexto
     var mostrarSelectorVoces by remember { mutableStateOf(false) }
+    var mostrarConfirmacionBorrar by remember { mutableStateOf(false) }
 
     Column(
         modifier = modificador
@@ -72,20 +84,20 @@ fun AjustesScreen(
             Text(
                 text = "Voz y accesibilidad",
                 color = colores.textoPrincipal,
-                fontSize = 32.sp.escalar(escala),
-                lineHeight = 38.sp.escalar(escala),
+                fontSize = 30.sp.escalar(escala),
+                lineHeight = 36.sp.escalar(escala),
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
-                    .padding(vertical = 16.dp)
+                    .padding(vertical = 12.dp)
                     .semantics { heading() }
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Voz natural
+            // 1. Selector de voz de lectura (separado del interruptor de voz natural)
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Voz natural",
+                    text = "Voz de lectura",
                     color = colores.textoPrincipal,
                     fontSize = 24.sp.escalar(escala),
                     lineHeight = 30.sp.escalar(escala),
@@ -93,75 +105,124 @@ fun AjustesScreen(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 56.dp)
-                            .padding(end = 12.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Cambiar de voz") {
-                                alVibrarToque()
-                                mostrarSelectorVoces = true
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colores.superficie)
+                        .then(
+                            if (colores.esAltoContraste) {
+                                Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(14.dp))
+                            } else {
+                                Modifier
                             }
-                            .semantics(mergeDescendants = true) {
-                                contentDescription = "Voz actual: $nombreVozSeleccionada. Toca dos veces para cambiar."
-                            }
-                    ) {
-                        Text(
-                            text = nombreVozSeleccionada,
-                            color = colores.textoPrincipal,
-                            fontSize = 20.sp.escalar(escala),
-                            lineHeight = 26.sp.escalar(escala),
-                            fontWeight = FontWeight.Normal
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-
-                    Switch(
-                        checked = vozNaturalActiva,
-                        onCheckedChange = { nuevoEstado ->
+                        .clickable(role = Role.Button, onClickLabel = "Cambiar voz de lectura") {
                             alVibrarToque()
-                            alCambiarVozNaturalActiva(nuevoEstado)
-                        },
-                        colors = coloresInterruptor(colores),
-                        modifier = Modifier.semantics {
-                            contentDescription = "Preferencia de voz natural"
-                            stateDescription = if (vozNaturalActiva) "Activada" else "Desactivada"
+                            mostrarSelectorVoces = true
                         }
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Voz actual: $nombreVozSeleccionada. Toca para cambiar de voz."
+                        }
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Text(
+                        text = nombreVozSeleccionada,
+                        color = colores.textoPrincipal,
+                        fontSize = 20.sp.escalar(escala),
+                        lineHeight = 26.sp.escalar(escala),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Toca para elegir o escuchar una muestra",
+                        color = colores.textoSecundario,
+                        fontSize = 14.sp.escalar(escala),
+                        lineHeight = 20.sp.escalar(escala)
                     )
                 }
             }
 
             SeparadorAjustes(colores)
 
-            // Velocidad inicial
+            // 2. Interruptor de voz natural en su propia fila independiente
+            FilaInterruptorAjuste(
+                titulo = "Priorizar voz natural",
+                estadoTexto = if (vozNaturalActiva) "Activada" else "Desactivada",
+                activo = vozNaturalActiva,
+                colores = colores,
+                escala = escala,
+                alCambiar = { nuevoEstado ->
+                    alVibrarToque()
+                    alCambiarVozNaturalActiva(nuevoEstado)
+                }
+            )
+
+            SeparadorAjustes(colores)
+
+            // 3. Velocidad inicial + botón accesible para restablecer a 1.5x
+            val enMinimoVelocidad = velocidadInicial <= PreferenciasApp.VELOCIDAD_MINIMA + 0.001f
+            val enMaximoVelocidad = velocidadInicial >= PreferenciasApp.VELOCIDAD_MAXIMA - 0.001f
+            val esVelocidadPorDefecto = abs(velocidadInicial - PreferenciasApp.VELOCIDAD_POR_DEFECTO) < 0.01f
+
             ControlIncrementoAccesible(
                 titulo = "Velocidad inicial",
                 valorMostrado = String.format("%.2fx", velocidadInicial).replace(".00x", ".0x"),
                 descripcionValor = "Velocidad inicial actual: ${String.format("%.2f", velocidadInicial)} por",
                 descripcionDisminuir = "Disminuir velocidad inicial",
                 descripcionAumentar = "Aumentar velocidad inicial",
+                habilitadoDisminuir = !enMinimoVelocidad,
+                habilitadoAumentar = !enMaximoVelocidad,
                 colores = colores,
                 escala = escala,
                 alDisminuir = {
                     alVibrarToque()
-                    val nuevaVelocidad = (velocidadInicial - 0.25f).coerceAtLeast(0.75f)
+                    val nuevaVelocidad = (velocidadInicial - 0.25f).coerceAtLeast(PreferenciasApp.VELOCIDAD_MINIMA)
                     alCambiarVelocidadInicial(nuevaVelocidad)
                 },
                 alAumentar = {
                     alVibrarToque()
-                    val nuevaVelocidad = (velocidadInicial + 0.25f).coerceAtMost(2.5f)
+                    val nuevaVelocidad = (velocidadInicial + 0.25f).coerceAtMost(PreferenciasApp.VELOCIDAD_MAXIMA)
                     alCambiarVelocidadInicial(nuevaVelocidad)
                 }
             )
 
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedButton(
+                onClick = {
+                    alVibrarToque()
+                    alRestablecerVelocidad()
+                },
+                enabled = !esVelocidadPorDefecto,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .semantics {
+                        contentDescription = "Restablecer velocidad inicial a 1.5 por"
+                    }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = null,
+                    tint = if (esVelocidadPorDefecto) colores.textoSecundario else colores.primario,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Restablecer a 1.5x",
+                    color = if (esVelocidadPorDefecto) colores.textoSecundario else colores.textoPrincipal,
+                    fontSize = 16.sp.escalar(escala),
+                    lineHeight = 22.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             SeparadorAjustes(colores)
 
-            // Confirmación háptica
+            // 4. Confirmación háptica (sin vibrar al desactivar para efecto inmediato)
             FilaInterruptorAjuste(
                 titulo = "Confirmación háptica",
                 estadoTexto = if (hapticoActivo) "Activada" else "Desactivada",
@@ -169,22 +230,27 @@ fun AjustesScreen(
                 colores = colores,
                 escala = escala,
                 alCambiar = { activo ->
-                    alVibrarToque()
                     alCambiarHapticoActivo(activo)
+                    if (activo) {
+                        alVibrarToque()
+                    }
                 }
             )
 
             SeparadorAjustes(colores)
 
-            // Tamaño de textos
-            val porcentajeTexto = formatearPorcentajeTexto(escalaTexto)
-            val porcentajeNumero = (normalizarEscalaTexto(escalaTexto) * 100f).roundToInt()
+            // 5. Tamaño de textos
+            val escalaActualNormalizada = normalizarEscalaTexto(escalaTexto)
+            val porcentajeTexto = formatearPorcentajeTexto(escalaActualNormalizada)
+            val porcentajeNumero = (escalaActualNormalizada * 100f).roundToInt()
             ControlIncrementoAccesible(
                 titulo = "Tamaño de textos",
                 valorMostrado = porcentajeTexto,
                 descripcionValor = "Tamaño de textos actual: $porcentajeNumero por ciento",
                 descripcionDisminuir = "Disminuir tamaño de textos",
                 descripcionAumentar = "Aumentar tamaño de textos",
+                habilitadoDisminuir = escalaActualNormalizada > ESCALA_TEXTO_MINIMA + 0.001f,
+                habilitadoAumentar = escalaActualNormalizada < ESCALA_TEXTO_MAXIMA - 0.001f,
                 colores = colores,
                 escala = escala,
                 alDisminuir = {
@@ -201,7 +267,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // Colores de alto contraste
+            // 6. Colores de alto contraste
             FilaInterruptorAjuste(
                 titulo = "Colores de alto contraste",
                 estadoTexto = if (altoContrasteActivo) "Activados" else "Desactivados",
@@ -214,8 +280,148 @@ fun AjustesScreen(
                 }
             )
 
+            SeparadorAjustes(colores)
+
+            // 7. Privacidad y datos locales
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Privacidad y datos locales",
+                    color = colores.textoPrincipal,
+                    fontSize = 24.sp.escalar(escala),
+                    lineHeight = 30.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+
+                Text(
+                    text = "VoxAccess extrae y lee los artículos directamente en tu dispositivo. No envía tu historial de lectura, preferencias ni artículos guardados a servidores de terceros.",
+                    color = colores.textoSecundario,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 22.sp.escalar(escala)
+                )
+
+                if (!mensajeAjustes.isNullOrBlank()) {
+                    Text(
+                        text = mensajeAjustes,
+                        color = colores.secundario,
+                        fontSize = 15.sp.escalar(escala),
+                        lineHeight = 21.sp.escalar(escala),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        alVibrarToque()
+                        mostrarConfirmacionBorrar = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.DeleteOutline,
+                        contentDescription = null,
+                        tint = colores.primario,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Borrar artículos guardados",
+                        color = colores.textoPrincipal,
+                        fontSize = 16.sp.escalar(escala),
+                        lineHeight = 22.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            SeparadorAjustes(colores)
+
+            // 8. Reabrir guía de bienvenida
+            OutlinedButton(
+                onClick = {
+                    alVibrarToque()
+                    alAbrirBienvenida()
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 56.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.HelpOutline,
+                    contentDescription = null,
+                    tint = colores.primario,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Ver guía de bienvenida",
+                    color = colores.textoPrincipal,
+                    fontSize = 16.sp.escalar(escala),
+                    lineHeight = 22.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
             Spacer(modifier = Modifier.height(24.dp))
         }
+    }
+
+    // Confirmación para borrar los artículos guardados
+    if (mostrarConfirmacionBorrar) {
+        AlertDialog(
+            onDismissRequest = { mostrarConfirmacionBorrar = false },
+            containerColor = colores.superficie,
+            titleContentColor = colores.textoPrincipal,
+            textContentColor = colores.textoPrincipal,
+            title = {
+                Text(
+                    text = "¿Borrar artículos guardados?",
+                    fontSize = 20.sp.escalar(escala),
+                    lineHeight = 26.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "Se eliminarán todos los artículos guardados localmente y la posición de lectura actual. Esta acción no se puede deshacer.",
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 22.sp.escalar(escala)
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        alVibrarToque()
+                        mostrarConfirmacionBorrar = false
+                        alBorrarArticulosGuardados()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.primario,
+                        contentColor = colores.textoSobreAcento
+                    )
+                ) {
+                    Text("Borrar todo", fontSize = 15.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        alVibrarToque()
+                        mostrarConfirmacionBorrar = false
+                    }
+                ) {
+                    Text("Cancelar", color = colores.textoPrincipal, fontSize = 15.sp.escalar(escala))
+                }
+            }
+        )
     }
 
     // Selector de voces instaladas
@@ -249,7 +455,7 @@ fun AjustesScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Solo se muestran las voces instaladas para el idioma del dispositivo.",
+                    text = "Puedes escuchar una muestra corta antes de elegir una voz sin perder tu artículo abierto.",
                     fontSize = 14.sp.escalar(escala),
                     lineHeight = 20.sp.escalar(escala),
                     color = colores.textoSecundario
@@ -275,124 +481,204 @@ fun AjustesScreen(
                             fontSize = 16.sp.escalar(escala)
                         )
                     }
-                } else if (vocesDisponibles.isEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "Voz predeterminada del sistema activa.",
-                            color = colores.textoPrincipal,
-                            fontSize = 16.sp.escalar(escala),
-                            lineHeight = 22.sp.escalar(escala),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "No se detectaron voces locales descargadas para este idioma. Puedes instalar voces de alta calidad desde los ajustes de síntesis de voz de Android.",
-                            color = colores.textoSecundario,
-                            fontSize = 14.sp.escalar(escala),
-                            lineHeight = 20.sp.escalar(escala)
-                        )
-                        Button(
-                            onClick = {
-                                alVibrarToque()
-                                alAbrirAjustesTTS()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colores.primario,
-                                contentColor = colores.textoSobreAcento
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Settings,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Abrir ajustes de texto a voz",
-                                fontSize = 16.sp.escalar(escala),
-                                lineHeight = 22.sp.escalar(escala),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxHeight(0.6f),
+                        modifier = Modifier.fillMaxHeight(0.65f),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(vocesDisponibles) { voz ->
-                            val esSeleccionada = voz.id.equals(idVozSeleccionada, ignoreCase = true) ||
-                                (idVozSeleccionada.isBlank() && voz.esPredeterminada)
-
+                        // Opción fija al inicio: Usar voz predeterminada del sistema
+                        item(key = "voz_predeterminada_sistema") {
+                            val predeterminadaActiva = idVozSeleccionada.isBlank()
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (esSeleccionada) colores.primario else colores.varianteSuperficie)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (predeterminadaActiva) colores.primario else colores.varianteSuperficie)
                                     .then(
-                                        if (!esSeleccionada && colores.esAltoContraste) {
-                                            Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(8.dp))
+                                        if (!predeterminadaActiva && colores.esAltoContraste) {
+                                            Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(10.dp))
                                         } else {
                                             Modifier
                                         }
                                     )
-                                    .clickable(role = Role.RadioButton) {
-                                        alVibrarToque()
-                                        alSeleccionarVoz(voz.id)
-                                        mostrarSelectorVoces = false
-                                    }
-                                    .semantics {
-                                        selected = esSeleccionada
-                                        contentDescription = buildString {
-                                            append(voz.nombreAmigable)
-                                            if (voz.esNatural) append(", voz natural de alta calidad")
-                                            if (voz.esPredeterminada) append(", voz predeterminada del sistema")
-                                            if (esSeleccionada) append(", seleccionada")
-                                        }
-                                    }
                                     .heightIn(min = 56.dp)
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable(role = Role.RadioButton) {
+                                            alVibrarToque()
+                                            alSeleccionarVoz("")
+                                            mostrarSelectorVoces = false
+                                        }
+                                        .semantics(mergeDescendants = true) {
+                                            selected = predeterminadaActiva
+                                            contentDescription = "Usar voz predeterminada del sistema" +
+                                                if (predeterminadaActiva) ", seleccionada" else ""
+                                        }
+                                        .padding(end = 8.dp)
+                                ) {
                                     Text(
-                                        text = voz.nombreAmigable,
-                                        color = if (esSeleccionada) colores.textoSobreAcento else colores.textoPrincipal,
+                                        text = "Usar voz predeterminada del sistema",
+                                        color = if (predeterminadaActiva) colores.textoSobreAcento else colores.textoPrincipal,
                                         fontSize = 16.sp.escalar(escala),
                                         lineHeight = 22.sp.escalar(escala),
-                                        fontWeight = if (esSeleccionada) FontWeight.Bold else FontWeight.Normal
+                                        fontWeight = FontWeight.Bold
                                     )
-                                    if (voz.esPredeterminada) {
+                                    Text(
+                                        text = "Selección automática según los ajustes de Android",
+                                        color = if (predeterminadaActiva) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
+                                        fontSize = 13.sp.escalar(escala),
+                                        lineHeight = 18.sp.escalar(escala)
+                                    )
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        alVibrarToque()
+                                        alProbarVoz("")
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics {
+                                            contentDescription = "Escuchar muestra de la voz predeterminada del sistema"
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        tint = if (predeterminadaActiva) colores.textoSobreAcento else colores.primario
+                                    )
+                                }
+                            }
+                        }
+
+                        if (vocesDisponibles.isEmpty()) {
+                            item(key = "sin_voces_extras") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "No se detectaron voces adicionales instaladas para este idioma. Puedes descargar voces desde los ajustes de síntesis de voz de Android.",
+                                        color = colores.textoSecundario,
+                                        fontSize = 14.sp.escalar(escala),
+                                        lineHeight = 20.sp.escalar(escala)
+                                    )
+                                    Button(
+                                        onClick = {
+                                            alVibrarToque()
+                                            alAbrirAjustesTTS()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = colores.primario,
+                                            contentColor = colores.textoSobreAcento
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = "Predeterminada del sistema",
+                                            text = "Abrir ajustes de texto a voz",
+                                            fontSize = 16.sp.escalar(escala),
+                                            lineHeight = 22.sp.escalar(escala),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            items(vocesDisponibles, key = { it.id }) { voz ->
+                                val esSeleccionada = voz.id.equals(idVozSeleccionada, ignoreCase = true)
+                                val tipoRedTexto = if (voz.requiereRed) "De red" else "Local"
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (esSeleccionada) colores.primario else colores.varianteSuperficie)
+                                        .then(
+                                            if (!esSeleccionada && colores.esAltoContraste) {
+                                                Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(10.dp))
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .heightIn(min = 56.dp)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable(role = Role.RadioButton) {
+                                                alVibrarToque()
+                                                alSeleccionarVoz(voz.id)
+                                                mostrarSelectorVoces = false
+                                            }
+                                            .semantics(mergeDescendants = true) {
+                                                selected = esSeleccionada
+                                                contentDescription = buildString {
+                                                    append(voz.nombreAmigable)
+                                                    append(", voz ")
+                                                    append(tipoRedTexto.lowercase())
+                                                    if (voz.esNatural) append(", alta calidad")
+                                                    if (voz.esPredeterminada) append(", predeterminada del sistema")
+                                                    if (esSeleccionada) append(", seleccionada")
+                                                }
+                                            }
+                                            .padding(end = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = voz.nombreAmigable,
+                                            color = if (esSeleccionada) colores.textoSobreAcento else colores.textoPrincipal,
+                                            fontSize = 16.sp.escalar(escala),
+                                            lineHeight = 22.sp.escalar(escala),
+                                            fontWeight = if (esSeleccionada) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        val etiquetas = buildString {
+                                            append(tipoRedTexto)
+                                            if (voz.esNatural) append(" · Natural")
+                                            if (voz.esPredeterminada) append(" · Predeterminada")
+                                        }
+                                        Text(
+                                            text = etiquetas,
                                             color = if (esSeleccionada) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
                                             fontSize = 13.sp.escalar(escala),
                                             lineHeight = 18.sp.escalar(escala)
                                         )
                                     }
-                                }
 
-                                if (voz.esNatural) {
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Surface(
-                                        color = if (esSeleccionada) colores.textoSobreAcento else colores.secundario,
-                                        shape = RoundedCornerShape(12.dp)
+                                    // Botón para escuchar una muestra corta antes de elegir
+                                    IconButton(
+                                        onClick = {
+                                            alVibrarToque()
+                                            alProbarVoz(voz.id)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .semantics {
+                                                contentDescription = "Escuchar muestra de ${voz.nombreAmigable}"
+                                            }
                                     ) {
-                                        Text(
-                                            text = "Natural",
-                                            color = if (esSeleccionada) colores.textoPrincipal else colores.textoSobreAcento,
-                                            fontSize = 12.sp.escalar(escala),
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        Icon(
+                                            imageVector = Icons.Default.PlayArrow,
+                                            contentDescription = null,
+                                            tint = if (esSeleccionada) colores.textoSobreAcento else colores.primario
                                         )
                                     }
                                 }
@@ -479,13 +765,15 @@ private fun ControlIncrementoAccesible(
     descripcionValor: String,
     descripcionDisminuir: String,
     descripcionAumentar: String,
+    habilitadoDisminuir: Boolean = true,
+    habilitadoAumentar: Boolean = true,
     colores: PaletaColoresVox,
     escala: Float,
     alDisminuir: () -> Unit,
     alAumentar: () -> Unit
 ) {
-    // Limita la escala del indicador numérico para no chocar con los botones laterales
-    val escalaIndicador = escala.coerceAtMost(1.35f)
+    // Limita la escala del indicador numérico para no chocar con los botones laterales en 360dp al 200%
+    val escalaIndicador = escala.coerceAtMost(1.3f)
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -496,7 +784,7 @@ private fun ControlIncrementoAccesible(
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -505,25 +793,32 @@ private fun ControlIncrementoAccesible(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colores.primario)
-                    .clickable(role = Role.Button, onClick = alDisminuir)
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (habilitadoDisminuir) colores.primario else colores.varianteSuperficie)
+                    .then(
+                        if (!habilitadoDisminuir && colores.esAltoContraste) {
+                            Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(18.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(enabled = habilitadoDisminuir, role = Role.Button, onClick = alDisminuir)
                     .semantics { contentDescription = descripcionDisminuir },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Remove,
                     contentDescription = null,
-                    tint = colores.textoSobreAcento,
-                    modifier = Modifier.size(38.dp)
+                    tint = if (habilitadoDisminuir) colores.textoSobreAcento else colores.textoSecundario,
+                    modifier = Modifier.size(34.dp)
                 )
             }
 
             Text(
                 text = valorMostrado,
                 color = colores.textoPrincipal,
-                fontSize = 34.sp.escalar(escalaIndicador),
+                fontSize = 30.sp.escalar(escalaIndicador),
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
@@ -535,18 +830,25 @@ private fun ControlIncrementoAccesible(
 
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colores.primario)
-                    .clickable(role = Role.Button, onClick = alAumentar)
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (habilitadoAumentar) colores.primario else colores.varianteSuperficie)
+                    .then(
+                        if (!habilitadoAumentar && colores.esAltoContraste) {
+                            Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(18.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable(enabled = habilitadoAumentar, role = Role.Button, onClick = alAumentar)
                     .semantics { contentDescription = descripcionAumentar },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
-                    tint = colores.textoSobreAcento,
-                    modifier = Modifier.size(38.dp)
+                    tint = if (habilitadoAumentar) colores.textoSobreAcento else colores.textoSecundario,
+                    modifier = Modifier.size(34.dp)
                 )
             }
         }

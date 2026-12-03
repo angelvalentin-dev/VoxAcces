@@ -16,6 +16,11 @@ class ExtractorTresCapas(
     private val procesadorSSML: ProcesadorSSML = ProcesadorSSML()
 ) {
 
+    companion object {
+        private val REGEX_ESPACIOS = Regex("\\s+")
+        private val REGEX_SALTOS_PARRAFO = Regex("\\r?\\n\\s*\\r?\\n+")
+    }
+
     fun extraerArticulo(
         html: String,
         urlOriginal: String,
@@ -114,7 +119,7 @@ class ExtractorTresCapas(
             textoCompleto = contenidoReadability.textoPlano
         }
 
-        val totalPalabras = textoCompleto.split("\\s+".toRegex()).count { it.isNotBlank() }
+        val totalPalabras = textoCompleto.split(REGEX_ESPACIOS).count { it.isNotBlank() }
 
         // Validar contenido mínimo: portada o página vacía
         if (totalPalabras < 25 && todasLasOraciones.size <= 2) {
@@ -137,6 +142,69 @@ class ExtractorTresCapas(
             tiempoDescargaMs = tiempoDescargaMs,
             totalPalabras = totalPalabras,
             tieneTablasAccesibles = huboTablas
+        )
+    }
+
+    /**
+     * Construye un artículo reproducible directamente desde texto pegado por el usuario,
+     * útil cuando un sitio depende de JavaScript o restringe la descarga automática.
+     */
+    fun extraerDesdeTextoDirecto(
+        texto: String,
+        tituloOpcional: String? = null,
+        idioma: String = "es"
+    ): ArticuloWeb {
+        val limpio = texto.trim()
+        if (limpio.isEmpty()) {
+            throw ExtraccionFallidaException(
+                "El texto pegado está vacío. Pega o escribe el contenido que deseas escuchar."
+            )
+        }
+
+        val parrafos = limpio.split(REGEX_SALTOS_PARRAFO)
+            .map { REGEX_ESPACIOS.replace(it, " ").trim() }
+            .filter { it.isNotEmpty() }
+
+        val todasLasOraciones = mutableListOf<Oracion>()
+        var indiceGlobal = 1
+
+        val titulo = tituloOpcional?.trim()?.ifEmpty { null }
+            ?: parrafos.firstOrNull()?.take(80)?.let { primera ->
+                if (primera.length == 80) "$primera…" else primera
+            }
+            ?: "Texto pegado"
+
+        for (parrafo in parrafos) {
+            val oracionesParrafo = procesadorSSML.procesarTexto(
+                texto = parrafo,
+                idioma = idioma,
+                indiceInicial = indiceGlobal
+            )
+            todasLasOraciones.addAll(oracionesParrafo)
+            indiceGlobal += oracionesParrafo.size
+        }
+
+        if (todasLasOraciones.isEmpty()) {
+            throw ExtraccionFallidaException(
+                "No se encontraron oraciones legibles en el texto ingresado."
+            )
+        }
+
+        val textoCompleto = parrafos.joinToString("\n\n")
+        val totalPalabras = textoCompleto.split(REGEX_ESPACIOS).count { it.isNotBlank() }
+
+        return ArticuloWeb(
+            id = UUID.nameUUIDFromBytes("texto_directo:$textoCompleto".toByteArray()).toString(),
+            urlOriginal = "texto://directo",
+            urlCanonica = "texto://directo",
+            titulo = titulo,
+            idioma = idioma,
+            textoCompleto = textoCompleto,
+            oraciones = todasLasOraciones,
+            fuenteExtraccion = FuenteExtraccion.TEXTO_DIRECTO,
+            tiempoDescargaMs = 0L,
+            totalPalabras = totalPalabras,
+            tieneTablasAccesibles = false
         )
     }
 }

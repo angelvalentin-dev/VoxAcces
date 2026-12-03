@@ -56,8 +56,9 @@ class ExtractorTresCapasTest {
                 <header><nav>Menú de navegación y enlaces irrelevantes</nav></header>
                 <main>
                     <article>
-                        <h1>Descubrimiento astronómico importante</h1>
+                        <header><h1>Descubrimiento astronómico importante</h1></header>
                         <p>Un equipo internacional de astrónomos ha detectado una nueva señal proveniente del centro de la galaxia.</p>
+                        <blockquote>Esta cita textual histórica debe conservarse íntegra durante la limpieza del artículo.</blockquote>
                         <p>Los datos recopilados durante tres meses sugieren que se trata de un pulsar de milisegundos con características únicas.</p>
                         <p>Este hallazgo permitirá contrastar las teorías de la relatividad general en condiciones de gravedad extrema.</p>
                     </article>
@@ -73,8 +74,25 @@ class ExtractorTresCapasTest {
         assertEquals(FuenteExtraccion.READABILITY, articulo.fuenteExtraccion)
         assertTrue(articulo.titulo.contains("Descubrimiento astronómico"))
         assertTrue(articulo.oraciones.size >= 3)
+        assertTrue("Debe respetar citas en bloque", articulo.textoCompleto.contains("cita textual histórica"))
         assertFalse(articulo.textoCompleto.contains("Publicidad molesta"))
         assertFalse(articulo.textoCompleto.contains("Menú de navegación"))
+    }
+
+    @Test
+    fun testExtraccionDesdeTextoDirecto() {
+        val texto = """
+            La accesibilidad web permite que todas las personas puedan consultar información en igualdad de condiciones.
+
+            Cuando un sitio depende de JavaScript complejo, pegar el texto directo ofrece una alternativa confiable.
+        """.trimIndent()
+
+        val articulo = extractor.extraerDesdeTextoDirecto(texto, tituloOpcional = "Nota accesible")
+
+        assertEquals(FuenteExtraccion.TEXTO_DIRECTO, articulo.fuenteExtraccion)
+        assertEquals("Nota accesible", articulo.titulo)
+        assertEquals(2, articulo.oraciones.size)
+        assertTrue(articulo.totalPalabras > 20)
     }
 
     @Test(expected = ExtraccionFallidaException::class)

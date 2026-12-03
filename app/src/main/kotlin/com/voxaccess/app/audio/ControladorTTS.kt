@@ -34,6 +34,12 @@ class ControladorTTS(
     private val alCambiarEstado: ((EstadoReproductor) -> Unit)? = null
 ) : TextToSpeech.OnInitListener {
 
+    companion object {
+        private const val ID_MUESTRA_VOZ = "voxaccess_muestra_voz"
+        private const val TEXTO_MUESTRA_ES = "Hola, esta es una muestra de voz para leer tus artículos en VoxAccess."
+        private const val TEXTO_MUESTRA_EN = "Hello, this is a voice sample for reading your articles in VoxAccess."
+    }
+
     private var motorTts: TextToSpeech? = null
     private var ttsInicializado = false
     private var reproduccionPendienteAlIniciar = false
@@ -47,6 +53,13 @@ class ControladorTTS(
     private var idiomaActual = "es"
     private var usarVozNatural = true
     private var nombreVozPreferida: String? = null
+
+    // Mapa indexado para resolver el nombre amigable de una voz en O(1)
+    @Volatile
+    private var mapaVocesPorId: Map<String, InformacionVoz> = emptyMap()
+
+    @Volatile
+    private var vozPredeterminadaInfo: InformacionVoz? = null
 
     private val _estado = MutableStateFlow(EstadoReproductor())
     val estado: StateFlow<EstadoReproductor> = _estado.asStateFlow()
@@ -92,10 +105,17 @@ class ControladorTTS(
 
             motorTts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(identificadorLocucion: String?) {
+                    if (identificadorLocucion == ID_MUESTRA_VOZ) return
                     actualizarEstado(reproduciendo = true, pausado = false)
                 }
 
                 override fun onDone(identificadorLocucion: String?) {
+                    if (identificadorLocucion == ID_MUESTRA_VOZ) {
+                        configurarIdiomaYVoz(idiomaActual)
+                        liberarFocoAudio()
+                        return
+                    }
+
                     // Validar identificador para evitar saltos por cancelaciones previas
                     if (identificadorLocucion != "oracion_$indiceActual") return
 
@@ -112,7 +132,13 @@ class ControladorTTS(
 
                 @Deprecated("Deprecated in Java")
                 override fun onError(identificadorLocucion: String?) {
+                    if (identificadorLocucion == ID_MUESTRA_VOZ) {
+                        configurarIdiomaYVoz(idiomaActual)
+                        liberarFocoAudio()
+                        return
+                    }
                     actualizarEstado(reproduciendo = false, pausado = false)
+                    liberarFocoAudio()
                 }
             })
 
@@ -143,18 +169,22 @@ class ControladorTTS(
                 voz.locale.language.equals(idiomaSistema.language, ignoreCase = true)
             } ?: emptyList()
 
-            val vocesLocales = todasLasVoces.filter { !it.isNetworkConnectionRequired }
-            val vocesFiltradas = if (vocesLocales.isNotEmpty()) vocesLocales else todasLasVoces
-            _vocesDisponibles.value = vocesFiltradas
+            // Mostrar primero las voces locales y luego las de red para informar al usuario
+            val vocesOrdenadas = todasLasVoces.sortedWith(
+                compareBy<Voice> { it.isNetworkConnectionRequired }
+                    .thenBy { it.locale.country }
+                    .thenBy { it.name }
+            )
+            _vocesDisponibles.value = vocesOrdenadas
 
             val vozPredeterminadaSistema = motorTts?.defaultVoice
 
             val resultado = mutableListOf<InformacionVoz>()
-            val porRegion = vocesFiltradas.groupBy { it.locale.country }
+            val mapaNuevo = HashMap<String, InformacionVoz>(vocesOrdenadas.size)
+            val porRegion = vocesOrdenadas.groupBy { it.locale.country }
 
             porRegion.forEach { (_, listaDeRegion) ->
-                val listaOrdenada = listaDeRegion.sortedBy { it.name }
-                listaOrdenada.forEachIndexed { indice, voz ->
+                listaDeRegion.forEachIndexed { indice, voz ->
                     val nombrePais = voz.locale.getDisplayCountry(idiomaSistema)
                         .ifBlank { voz.locale.displayCountry }
                     val nombreIdioma = voz.locale.getDisplayLanguage(idiomaSistema)
@@ -171,20 +201,25 @@ class ControladorTTS(
                     val esNatural = voz.quality >= Voice.QUALITY_HIGH
                     val esPredeterminada = (voz.name == vozPredeterminadaSistema?.name)
 
-                    resultado.add(
-                        InformacionVoz(
-                            id = voz.name,
-                            nombreAmigable = nombreAmigable,
-                            idiomaPais = idiomaPais,
-                            esNatural = esNatural,
-                            esPredeterminada = esPredeterminada
-                        )
+                    val info = InformacionVoz(
+                        id = voz.name,
+                        nombreAmigable = nombreAmigable,
+                        idiomaPais = idiomaPais,
+                        esNatural = esNatural,
+                        esPredeterminada = esPredeterminada,
+                        requiereRed = voz.isNetworkConnectionRequired
                     )
+                    resultado.add(info)
+                    mapaNuevo[voz.name.lowercase()] = info
                 }
             }
 
+            mapaVocesPorId = mapaNuevo
+            vozPredeterminadaInfo = resultado.firstOrNull { it.esPredeterminada } ?: resultado.firstOrNull()
             _vocesInfoDisponibles.value = resultado
         } catch (_: Exception) {
+            mapaVocesPorId = emptyMap()
+            vozPredeterminadaInfo = null
             _vocesDisponibles.value = emptyList()
             _vocesInfoDisponibles.value = emptyList()
         }
@@ -195,41 +230,103 @@ class ControladorTTS(
             return "Cargando voz del sistema…"
         }
 
-        val lista = _vocesInfoDisponibles.value
-
-        if (!idVoz.isNullOrBlank() && !idVoz.contains("Lucía", ignoreCase = true)) {
-            val encontrada = lista.firstOrNull { it.id.equals(idVoz, ignoreCase = true) }
-            if (encontrada != null) {
-                return encontrada.nombreAmigable
+        if (idVoz.isNullOrBlank() || idVoz.contains("Lucía", ignoreCase = true)) {
+            val predeterminada = vozPredeterminadaInfo
+            return if (predeterminada != null) {
+                "Predeterminada (${predeterminada.nombreAmigable})"
+            } else {
+                "Predeterminada del sistema"
             }
         }
 
-        val vozPredeterminada = lista.firstOrNull { it.esPredeterminada } ?: lista.firstOrNull()
-        return if (vozPredeterminada != null) {
-            vozPredeterminada.nombreAmigable
-        } else {
-            "Predeterminada del sistema"
+        // Resolución instantánea O(1) mediante el mapa indexado
+        val encontrada = mapaVocesPorId[idVoz.lowercase()]
+        if (encontrada != null) {
+            return encontrada.nombreAmigable
+        }
+
+        return vozPredeterminadaInfo?.nombreAmigable ?: "Predeterminada del sistema"
+    }
+
+    /**
+     * Reproduce una muestra corta de voz sin perder el artículo abierto ni su posición actual.
+     */
+    fun probarVoz(idVoz: String?) {
+        if (!ttsInicializado) return
+
+        // Si estaba leyendo un artículo, pausarlo limpiamente conservando oraciones e índice
+        if (_estado.value.reproduciendo) {
+            pausar()
+        }
+
+        if (!solicitarFocoAudio()) return
+
+        try {
+            val motor = motorTts ?: return
+            val idiomaSistema = obtenerIdiomaSistema()
+
+            if (!idVoz.isNullOrBlank()) {
+                val vozObjetivo = motor.voices?.firstOrNull { it.name.equals(idVoz, ignoreCase = true) }
+                if (vozObjetivo != null) {
+                    motor.voice = vozObjetivo
+                }
+            } else {
+                motor.defaultVoice?.let { motor.voice = it }
+            }
+
+            motor.setSpeechRate(velocidadActual)
+            val textoMuestra = if (idiomaSistema.language.equals("en", ignoreCase = true)) {
+                TEXTO_MUESTRA_EN
+            } else {
+                TEXTO_MUESTRA_ES
+            }
+            val parametros = Bundle().apply {
+                putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
+            }
+            motor.speak(textoMuestra, TextToSpeech.QUEUE_FLUSH, parametros, ID_MUESTRA_VOZ)
+        } catch (_: Exception) {
+            liberarFocoAudio()
         }
     }
 
-    fun cargarOraciones(lista: List<Oracion>, idioma: String, velocidadInicial: Float = 1.5f) {
+    fun cargarOraciones(
+        lista: List<Oracion>,
+        idioma: String,
+        velocidadInicial: Float = 1.5f,
+        indiceInicial: Int = 0
+    ) {
         // Detener cualquier lectura previa
         reproduccionPendienteAlIniciar = false
         motorTts?.stop()
         this.oraciones = lista
         this.idiomaActual = idioma
         this.velocidadActual = velocidadInicial.coerceIn(0.75f, 2.5f)
-        this.indiceActual = 0
+        this.indiceActual = if (lista.isEmpty()) 0 else indiceInicial.coerceIn(0, lista.lastIndex)
 
         configurarIdiomaYVoz(idioma)
         actualizarEstado(
             reproduciendo = false,
             pausado = false,
-            indiceActual = 0,
+            indiceActual = this.indiceActual,
             totalOraciones = lista.size,
-            oracionActualTexto = lista.firstOrNull()?.textoPlano ?: "",
+            oracionActualTexto = lista.getOrNull(this.indiceActual)?.textoPlano ?: "",
             velocidad = this.velocidadActual,
             idiomaActual = idioma
+        )
+    }
+
+    fun limpiarArticulo() {
+        reproduccionPendienteAlIniciar = false
+        motorTts?.stop()
+        liberarFocoAudio()
+        oraciones = emptyList()
+        indiceActual = 0
+        actualizarEstado(
+            reproduciendo = false,
+            pausado = false,
+            indiceActual = 0,
+            totalOraciones = 0,
+            oracionActualTexto = ""
         )
     }
 
@@ -327,7 +424,7 @@ class ControladorTTS(
         this.nombreVozPreferida = if (limpia != null) {
             val vozValida = motorTts?.voices?.firstOrNull {
                 it.name.equals(limpia, ignoreCase = true) &&
-                        it.locale.language.equals(idiomaSistema, ignoreCase = true)
+                    it.locale.language.equals(idiomaSistema, ignoreCase = true)
             }
             vozValida?.name ?: if (motorTts == null) limpia else null
         } else null
@@ -386,12 +483,11 @@ class ControladorTTS(
             val vozSeleccionada = if (!nombreVozPreferida.isNullOrBlank()) {
                 voces.firstOrNull {
                     it.locale.language.equals(configuracionRegional.language, ignoreCase = true) &&
-                            it.name.equals(nombreVozPreferida, ignoreCase = true)
+                        it.name.equals(nombreVozPreferida, ignoreCase = true)
                 }
             } else null
 
-            // 2. Si no hay voz preferida o no coincide el idioma, y el texto es del idioma del sistema:
-            // intentar usar la voz predeterminada del motor en el teléfono
+            // 2. Si no hay voz preferida y el texto es del idioma del sistema, usar predeterminada del motor
             val vozPredeterminadaSistema = if (configuracionRegional.language.equals(idiomaSistema.language, ignoreCase = true)) {
                 motorTts?.defaultVoice?.takeIf {
                     it.locale.language.equals(configuracionRegional.language, ignoreCase = true)
@@ -401,7 +497,7 @@ class ControladorTTS(
             // 3. Fallback a voz natural (calidad alta) o primera voz disponible del idioma
             val vozFinal = vozSeleccionada ?: vozPredeterminadaSistema ?: voces.firstOrNull { voz ->
                 voz.locale.language.equals(configuracionRegional.language, ignoreCase = true) &&
-                        (!usarVozNatural || voz.quality >= Voice.QUALITY_HIGH)
+                    (!usarVozNatural || voz.quality >= Voice.QUALITY_HIGH)
             } ?: voces.firstOrNull { voz ->
                 voz.locale.language.equals(configuracionRegional.language, ignoreCase = true)
             }
@@ -428,7 +524,8 @@ class ControladorTTS(
                 .setOnAudioFocusChangeListener { cambioFoco ->
                     when (cambioFoco) {
                         AudioManager.AUDIOFOCUS_LOSS,
-                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pausar()
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+                        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> pausar()
                     }
                 }
                 .build()
@@ -439,7 +536,8 @@ class ControladorTTS(
             gestorAudio.requestAudioFocus(
                 { cambioFoco ->
                     if (cambioFoco == AudioManager.AUDIOFOCUS_LOSS ||
-                        cambioFoco == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+                        cambioFoco == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ||
+                        cambioFoco == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK
                     ) {
                         pausar()
                     }
@@ -452,7 +550,10 @@ class ControladorTTS(
 
     private fun liberarFocoAudio() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            solicitudFocoAudio?.let { gestorAudio.abandonAudioFocusRequest(it) }
+            solicitudFocoAudio?.let {
+                gestorAudio.abandonAudioFocusRequest(it)
+                solicitudFocoAudio = null
+            }
         } else {
             @Suppress("DEPRECATION")
             gestorAudio.abandonAudioFocus(null)

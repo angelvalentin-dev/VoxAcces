@@ -74,6 +74,24 @@ class AlmacenamientoArticulos(
         val archivoHtml = File(carpetaHtml, "$id.html")
         val eliminado = archivoJson.delete()
         archivoHtml.delete()
+        if (archivoUltimoId.exists() && archivoUltimoId.readText().trim() == id) {
+            archivoUltimoId.delete()
+        }
         return eliminado
+    }
+
+    @Synchronized
+    fun eliminarTodos(): Int {
+        var eliminados = 0
+        carpetaArticulos.listFiles()?.forEach { archivo ->
+            if (archivo.delete()) eliminados++
+        }
+        carpetaHtml.listFiles()?.forEach { archivo ->
+            archivo.delete()
+        }
+        if (archivoUltimoId.exists()) {
+            archivoUltimoId.delete()
+        }
+        return eliminados
     }
 }

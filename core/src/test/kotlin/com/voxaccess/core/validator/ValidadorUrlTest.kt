@@ -33,6 +33,38 @@ class ValidadorUrlTest {
     }
 
     @Test
+    fun testBloqueoRangosLocalesIpv6YLinkLocal() {
+        val urlsBloqueadas = listOf(
+            "https://[::1]/admin",
+            "https://[fe80::1]/local",
+            "https://[fc00::1]/privada",
+            "https://[fd12:3456:789a::1]/privada",
+            "https://[::ffff:127.0.0.1]/mapeada",
+            "https://[::ffff:192.168.0.10]/mapeada",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://100.64.0.1/cgnat",
+            "https://servidor.local/intranet"
+        )
+
+        for (url in urlsBloqueadas) {
+            val res = ValidadorUrl.validarUrlDirecta(url)
+            assertTrue("Debió bloquearse: $url", res is ResultadoValidacionUrl.Invalida)
+        }
+    }
+
+    @Test
+    fun testLimpiezaTextoDictadoPorVoz() {
+        assertEquals(
+            "es.wikipedia.org/wiki/accesibilidad",
+            ValidadorUrl.limpiarTextoDictado("   es punto wikipedia punto org barra wiki barra accesibilidad  ")
+        )
+        assertEquals(
+            "https://www.bbc.com/mundo",
+            ValidadorUrl.limpiarTextoDictado("  https : / / www . bbc . com / mundo  ")
+        )
+    }
+
+    @Test
     fun testExtraccionDesdeTextoCompartido_CP02() {
         val textoCompartido = "Mira este artículo de la BBC: https://www.bbc.com/mundo/noticias-12345 ¡muy interesante!"
         val resultado = ValidadorUrl.extraerYValidar(textoCompartido)

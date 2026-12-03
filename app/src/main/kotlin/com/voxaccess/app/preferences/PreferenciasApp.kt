@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.voxaccess.app.ui.theme.ESCALA_TEXTO_MINIMA
@@ -15,22 +16,35 @@ import kotlinx.coroutines.flow.map
 
 private val Context.almacenPreferencias by preferencesDataStore(name = "voxaccess_prefs")
 
+data class PosicionLecturaGuardada(
+    val articuloId: String = "",
+    val indiceOracion: Int = 0
+)
+
 // Gestión de preferencias del usuario con DataStore
 class PreferenciasApp internal constructor(private val almacen: DataStore<Preferences>) {
 
     constructor(contexto: Context) : this(contexto.almacenPreferencias)
 
     companion object {
+        const val VELOCIDAD_POR_DEFECTO = 1.5f
+        const val VELOCIDAD_MINIMA = 0.75f
+        const val VELOCIDAD_MAXIMA = 2.5f
+
         val CLAVE_VELOCIDAD = floatPreferencesKey("velocidad_inicial")
         val CLAVE_HAPTICO = booleanPreferencesKey("confirmacion_haptica")
         val CLAVE_VOZ_NATURAL = booleanPreferencesKey("voz_natural_activada")
         val CLAVE_NOMBRE_VOZ = stringPreferencesKey("nombre_voz_seleccionada")
         val CLAVE_ESCALA_TEXTO = floatPreferencesKey("escala_texto")
         val CLAVE_ALTO_CONTRASTE = booleanPreferencesKey("alto_contraste")
+        val CLAVE_BIENVENIDA_VISTA = booleanPreferencesKey("bienvenida_vista")
+        val CLAVE_ULTIMO_ARTICULO_POSICION_ID = stringPreferencesKey("ultimo_articulo_posicion_id")
+        val CLAVE_INDICE_ORACION_GUARDADO = intPreferencesKey("indice_oracion_guardado")
     }
 
     val flujoVelocidadInicial: Flow<Float> = almacen.data.map { preferencias ->
-        preferencias[CLAVE_VELOCIDAD] ?: 1.5f
+        (preferencias[CLAVE_VELOCIDAD] ?: VELOCIDAD_POR_DEFECTO)
+            .coerceIn(VELOCIDAD_MINIMA, VELOCIDAD_MAXIMA)
     }
 
     val flujoHapticoActivo: Flow<Boolean> = almacen.data.map { preferencias ->
@@ -58,9 +72,20 @@ class PreferenciasApp internal constructor(private val almacen: DataStore<Prefer
         preferencias[CLAVE_ALTO_CONTRASTE] ?: false
     }
 
+    val flujoBienvenidaVista: Flow<Boolean> = almacen.data.map { preferencias ->
+        preferencias[CLAVE_BIENVENIDA_VISTA] ?: false
+    }
+
+    val flujoPosicionLectura: Flow<PosicionLecturaGuardada> = almacen.data.map { preferencias ->
+        PosicionLecturaGuardada(
+            articuloId = preferencias[CLAVE_ULTIMO_ARTICULO_POSICION_ID] ?: "",
+            indiceOracion = (preferencias[CLAVE_INDICE_ORACION_GUARDADO] ?: 0).coerceAtLeast(0)
+        )
+    }
+
     suspend fun guardarVelocidad(velocidad: Float) {
         almacen.edit { preferencias ->
-            preferencias[CLAVE_VELOCIDAD] = velocidad.coerceIn(0.75f, 2.5f)
+            preferencias[CLAVE_VELOCIDAD] = velocidad.coerceIn(VELOCIDAD_MINIMA, VELOCIDAD_MAXIMA)
         }
     }
 
@@ -95,6 +120,26 @@ class PreferenciasApp internal constructor(private val almacen: DataStore<Prefer
     suspend fun guardarAltoContraste(activo: Boolean) {
         almacen.edit { preferencias ->
             preferencias[CLAVE_ALTO_CONTRASTE] = activo
+        }
+    }
+
+    suspend fun guardarBienvenidaVista(vista: Boolean) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_BIENVENIDA_VISTA] = vista
+        }
+    }
+
+    suspend fun guardarPosicionLectura(articuloId: String, indiceOracion: Int) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_ULTIMO_ARTICULO_POSICION_ID] = articuloId
+            preferencias[CLAVE_INDICE_ORACION_GUARDADO] = indiceOracion.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun limpiarPosicionLectura() {
+        almacen.edit { preferencias ->
+            preferencias.remove(CLAVE_ULTIMO_ARTICULO_POSICION_ID)
+            preferencias.remove(CLAVE_INDICE_ORACION_GUARDADO)
         }
     }
 }

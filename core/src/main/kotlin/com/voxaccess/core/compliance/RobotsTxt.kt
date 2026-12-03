@@ -32,51 +32,65 @@ class RobotsTxt(private val reglasPorAgente: Map<String, List<ReglaRuta>>) {
     }
 
     private fun evaluarReglas(reglas: List<ReglaRuta>, ruta: String): Boolean? {
-        // Gana la regla más específica (la más larga)
-        val reglaCoincidente = reglas
-            .filter { regla ->
-                if (regla.prefijoRuta.isEmpty()) {
-                    false
-                } else if (regla.prefijoRuta.endsWith("$")) {
-                    val sinDolar = regla.prefijoRuta.dropLast(1)
-                    ruta == sinDolar
-                } else {
-                    ruta.startsWith(regla.prefijoRuta)
+        // Recorrido directo sin crear listas temporales: gana la regla coincidente más larga
+        var mejorRegla: ReglaRuta? = null
+        var mejorLongitud = -1
+
+        for (regla in reglas) {
+            val prefijo = regla.prefijoRuta
+            if (prefijo.isEmpty()) continue
+
+            val coincide = if (prefijo.endsWith("$")) {
+                ruta.length == prefijo.length - 1 && ruta.regionMatches(0, prefijo, 0, prefijo.length - 1)
+            } else {
+                ruta.startsWith(prefijo)
+            }
+
+            if (coincide) {
+                val longitud = prefijo.length
+                if (longitud > mejorLongitud || (longitud == mejorLongitud && regla.esPermitido)) {
+                    mejorLongitud = longitud
+                    mejorRegla = regla
                 }
             }
-            .maxByOrNull { it.prefijoRuta.length }
+        }
 
-        return reglaCoincidente?.esPermitido
+        return mejorRegla?.esPermitido
     }
 
     companion object {
         val PERMITIR_TODO = RobotsTxt(emptyMap())
 
         /**
-         * Lee el contenido de un archivo robots.txt.
+         * Lee el contenido de un archivo robots.txt sin crear listas intermedias innecesarias.
          */
         fun parsear(contenido: String): RobotsTxt {
             val mapa = mutableMapOf<String, MutableList<ReglaRuta>>()
-            val lineas = contenido.lines()
+            val agentesActuales = mutableListOf<String>()
+            var huboReglaEnGrupo = false
 
-            var agentesActuales = mutableListOf<String>()
-
-            for (linea in lineas) {
+            for (linea in contenido.lineSequence()) {
                 val lineaSinComentarios = linea.substringBefore('#').trim()
                 if (lineaSinComentarios.isEmpty()) continue
 
-                val partes = lineaSinComentarios.split(":", limit = 2)
-                if (partes.size < 2) continue
+                val indiceSeparador = lineaSinComentarios.indexOf(':')
+                if (indiceSeparador <= 0) continue
 
-                val directiva = partes[0].trim().lowercase()
-                val valor = partes[1].trim()
+                val directiva = lineaSinComentarios.substring(0, indiceSeparador).trim().lowercase()
+                val valor = lineaSinComentarios.substring(indiceSeparador + 1).trim()
 
                 when (directiva) {
                     "user-agent" -> {
-                        val agente = valor.lowercase()
-                        agentesActuales.add(agente)
+                        if (huboReglaEnGrupo) {
+                            agentesActuales.clear()
+                            huboReglaEnGrupo = false
+                        }
+                        if (valor.isNotEmpty()) {
+                            agentesActuales.add(valor.lowercase())
+                        }
                     }
                     "disallow" -> {
+                        huboReglaEnGrupo = true
                         if (valor.isNotEmpty()) {
                             for (agente in agentesActuales) {
                                 mapa.getOrPut(agente) { mutableListOf() }
@@ -85,6 +99,7 @@ class RobotsTxt(private val reglasPorAgente: Map<String, List<ReglaRuta>>) {
                         }
                     }
                     "allow" -> {
+                        huboReglaEnGrupo = true
                         if (valor.isNotEmpty()) {
                             for (agente in agentesActuales) {
                                 mapa.getOrPut(agente) { mutableListOf() }

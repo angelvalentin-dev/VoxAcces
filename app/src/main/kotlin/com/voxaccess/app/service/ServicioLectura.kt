@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaSession
@@ -33,6 +34,7 @@ class ServicioLectura : MediaSessionService() {
         const val ACCION_PLAY_PAUSE = "com.voxaccess.app.ACCION_PLAY_PAUSE"
         const val ACCION_SIGUIENTE = "com.voxaccess.app.ACCION_SIGUIENTE"
         const val ACCION_ANTERIOR = "com.voxaccess.app.ACCION_ANTERIOR"
+        const val ACCION_DETENER = "com.voxaccess.app.ACCION_DETENER"
 
         var instanciaActiva: ServicioLectura? = null
             private set
@@ -91,6 +93,11 @@ class ServicioLectura : MediaSessionService() {
         val controlador = aplicacion.controladorTTS
 
         when (intencion?.action) {
+            ACCION_DETENER -> {
+                controlador.pausar()
+                detenerServicioLimpiamente()
+                return START_NOT_STICKY
+            }
             ACCION_PLAY_PAUSE -> controlador.alternarPausaReanudar()
             ACCION_SIGUIENTE -> controlador.siguienteOracion()
             ACCION_ANTERIOR -> controlador.anteriorOracion()
@@ -102,11 +109,24 @@ class ServicioLectura : MediaSessionService() {
         return START_STICKY
     }
 
+    fun detenerServicioLimpiamente() {
+        try {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) {
+        }
+        try {
+            val gestorNotificaciones = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            gestorNotificaciones.cancel(NOTIFICACION_ID)
+        } catch (_: Exception) {
+        }
+        stopSelf()
+    }
+
     override fun onTaskRemoved(intencionRaiz: Intent?) {
         // Mantener la reproducción en segundo plano si aún está activa
         val aplicacion = application as VoxAccessApp
         if (!aplicacion.controladorTTS.estado.value.reproduciendo) {
-            stopSelf()
+            detenerServicioLimpiamente()
         }
     }
 
@@ -151,6 +171,11 @@ class ServicioLectura : MediaSessionService() {
             "Oración siguiente",
             crearPendingIntentAccion(ACCION_SIGUIENTE, 3)
         )
+        val accionDetener = NotificationCompat.Action(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Detener",
+            crearPendingIntentAccion(ACCION_DETENER, 4)
+        )
 
         val constructorNotificacion = NotificationCompat.Builder(this, CANAL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
@@ -164,6 +189,7 @@ class ServicioLectura : MediaSessionService() {
             .addAction(accionAnterior)
             .addAction(accionReproducirPausar)
             .addAction(accionSiguiente)
+            .addAction(accionDetener)
             .setStyle(
                 MediaStyleNotificationHelper.MediaStyle(sesion)
                     .setShowActionsInCompactView(0, 1, 2)

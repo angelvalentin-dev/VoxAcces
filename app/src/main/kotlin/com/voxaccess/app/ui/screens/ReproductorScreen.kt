@@ -402,34 +402,60 @@ fun ReproductorScreen(
             }
         }
 
-        // Indicaciones visuales de los gestos táctiles
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 140.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 28.dp, vertical = 8.dp)
-                .clearAndSetSemantics { },
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = "Un toque: pausa o reanuda",
-                color = colores.textoPrincipal,
-                fontSize = 15.sp.escalar(escala),
-                lineHeight = 20.sp.escalar(escala)
-            )
-            Text(
-                text = "Deslizar izq/der: oración siguiente/anterior",
-                color = colores.textoPrincipal,
-                fontSize = 15.sp.escalar(escala),
-                lineHeight = 20.sp.escalar(escala)
-            )
-            Text(
-                text = "Deslizar arriba/abajo: velocidad",
-                color = colores.textoPrincipal,
-                fontSize = 15.sp.escalar(escala),
-                lineHeight = 20.sp.escalar(escala)
-            )
+        // Indicaciones de control: acciones personalizadas con TalkBack o gestos visuales sin TalkBack
+        if (lectorActivo) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 140.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp, vertical = 8.dp)
+                    .semantics(mergeDescendants = true) { },
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Modo TalkBack activo",
+                    color = colores.primario,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Usa acciones personalizadas sobre el texto o los botones inferiores para pausar, cambiar de oración o ajustar la velocidad.",
+                    color = colores.textoPrincipal,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala)
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 140.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 28.dp, vertical = 8.dp)
+                    .clearAndSetSemantics { },
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Un toque: pausa o reanuda",
+                    color = colores.textoPrincipal,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala)
+                )
+                Text(
+                    text = "Deslizar izq/der: oración siguiente/anterior",
+                    color = colores.textoPrincipal,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala)
+                )
+                Text(
+                    text = "Deslizar arriba/abajo: velocidad",
+                    color = colores.textoPrincipal,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala)
+                )
+            }
         }
     }
 

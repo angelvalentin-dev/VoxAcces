@@ -27,6 +27,7 @@ import androidx.core.content.ContextCompat
 import com.voxaccess.app.ui.components.VoxBottomBar
 import com.voxaccess.app.ui.components.VoxPantalla
 import com.voxaccess.app.ui.screens.AjustesScreen
+import com.voxaccess.app.ui.screens.BienvenidaDialog
 import com.voxaccess.app.ui.screens.EntradaScreen
 import com.voxaccess.app.ui.screens.ReproductorScreen
 import com.voxaccess.app.ui.theme.ESCALA_TEXTO_MINIMA
@@ -56,9 +57,14 @@ class MainActivity : ComponentActivity() {
                 val colores = TemaVox.colores
                 val pantallaActual by modeloVista.pantallaActual.collectAsState()
                 val cargando by modeloVista.cargando.collectAsState()
+                val etapaCarga by modeloVista.etapaCarga.collectAsState()
                 val mensajeEstado by modeloVista.mensajeEstado.collectAsState()
+                val tipoErrorEntrada by modeloVista.tipoErrorEntrada.collectAsState()
+                val textoEntrada by modeloVista.textoEntrada.collectAsState()
+                val urlDictadaPendiente by modeloVista.urlDictadaPendiente.collectAsState()
                 val articuloActivo by modeloVista.articuloActivo.collectAsState()
                 val estadoReproductor by modeloVista.estadoReproductor.collectAsState()
+                val mensajeAjustes by modeloVista.mensajeAjustes.collectAsState()
 
                 val velocidadInicial by modeloVista.velocidadInicial.collectAsState(initial = 1.5f)
                 val hapticoActivo by modeloVista.hapticoActivo.collectAsState(initial = true)
@@ -67,6 +73,8 @@ class MainActivity : ComponentActivity() {
                 val nombreVozMostrado by modeloVista.nombreVozMostrado.collectAsState()
                 val vocesDisponibles by modeloVista.vocesDisponibles.collectAsState()
                 val cargandoVoces by modeloVista.cargandoVoces.collectAsState()
+                val bienvenidaVista by modeloVista.bienvenidaVista.collectAsState(initial = true)
+                val mostrarBienvenidaManual by modeloVista.mostrarBienvenidaManual.collectAsState()
 
                 LaunchedEffect(colores.fondo) {
                     val colorBarra = colores.fondo.toArgb()
@@ -106,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Lanzador del dictado por voz del sistema
+                // Lanzador del dictado por voz: limpia espacios y pide confirmación antes de descargar
                 val lanzadorDictado = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { resultado ->
@@ -114,10 +122,16 @@ class MainActivity : ComponentActivity() {
                         val coincidencias = resultado.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                         val textoDictado = coincidencias?.firstOrNull()
                         if (!textoDictado.isNullOrBlank()) {
-                            asegurarPermisoNotificacion()
-                            modeloVista.procesarEnlace(textoDictado)
+                            modeloVista.recibirTextoDictado(textoDictado)
                         }
                     }
+                }
+
+                if (!bienvenidaVista || mostrarBienvenidaManual) {
+                    BienvenidaDialog(
+                        alFinalizarOOmitir = { modeloVista.marcarBienvenidaVista() },
+                        alVibrarToque = { modeloVista.gestorHaptico.vibrarToqueLigero() }
+                    )
                 }
 
                 Scaffold(
@@ -127,6 +141,9 @@ class MainActivity : ComponentActivity() {
                             pantallaActual = pantallaActual,
                             alSeleccionarPantalla = { nuevaPantalla ->
                                 modeloVista.gestorHaptico.vibrarToqueLigero()
+                                if (nuevaPantalla != VoxPantalla.AJUSTES) {
+                                    modeloVista.limpiarMensajeAjustes()
+                                }
                                 modeloVista.navegarA(nuevaPantalla)
                             }
                         )
@@ -136,11 +153,22 @@ class MainActivity : ComponentActivity() {
                         VoxPantalla.ENTRADA -> {
                             EntradaScreen(
                                 cargando = cargando,
+                                etapaCarga = etapaCarga,
                                 mensajeEstado = mensajeEstado,
+                                tipoErrorEntrada = tipoErrorEntrada,
+                                textoEntrada = textoEntrada,
+                                urlDictadaPendiente = urlDictadaPendiente,
+                                hayArticuloGuardado = articuloActivo != null,
+                                alCambiarTextoEntrada = { modeloVista.actualizarTextoEntrada(it) },
                                 alProcesarUrl = { url ->
                                     asegurarPermisoNotificacion()
                                     modeloVista.procesarEnlace(url)
                                 },
+                                alProcesarTextoDirecto = { texto ->
+                                    asegurarPermisoNotificacion()
+                                    modeloVista.procesarTextoDirecto(texto)
+                                },
+                                alCancelarCarga = { modeloVista.cancelarCarga() },
                                 alIniciarDictado = {
                                     val intencionDictado = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                         putExtra(
@@ -150,7 +178,7 @@ class MainActivity : ComponentActivity() {
                                         putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale("es", "MX"))
                                         putExtra(
                                             RecognizerIntent.EXTRA_PROMPT,
-                                            "Dicta la dirección web o el tema a leer"
+                                            "Dicta la dirección web que deseas leer"
                                         )
                                     }
                                     try {
@@ -158,6 +186,14 @@ class MainActivity : ComponentActivity() {
                                     } catch (_: Exception) {
                                         // El dispositivo no tiene dictado por voz
                                     }
+                                },
+                                alConfirmarDictado = {
+                                    asegurarPermisoNotificacion()
+                                    modeloVista.confirmarCargaDictado()
+                                },
+                                alDescartarDictado = { modeloVista.descartarConfirmacionDictado() },
+                                alAbrirArticuloGuardado = {
+                                    modeloVista.navegarA(VoxPantalla.REPRODUCTOR)
                                 },
                                 alVibrarToque = { modeloVista.gestorHaptico.vibrarToqueLigero() },
                                 modificador = Modifier
@@ -201,8 +237,12 @@ class MainActivity : ComponentActivity() {
                                 idVozSeleccionada = vozSeleccionada,
                                 vocesDisponibles = vocesDisponibles,
                                 cargandoVoces = cargandoVoces,
+                                mensajeAjustes = mensajeAjustes,
                                 alCambiarVelocidadInicial = { nuevaVelocidad ->
                                     modeloVista.cambiarVelocidadInicial(nuevaVelocidad)
+                                },
+                                alRestablecerVelocidad = {
+                                    modeloVista.restablecerVelocidadPorDefecto()
                                 },
                                 alCambiarHapticoActivo = { activo ->
                                     modeloVista.cambiarHapticoActivo(activo)
@@ -218,6 +258,15 @@ class MainActivity : ComponentActivity() {
                                 },
                                 alSeleccionarVoz = { voz ->
                                     modeloVista.seleccionarVoz(voz)
+                                },
+                                alProbarVoz = { idVoz ->
+                                    modeloVista.probarVoz(idVoz)
+                                },
+                                alBorrarArticulosGuardados = {
+                                    modeloVista.borrarArticulosGuardados()
+                                },
+                                alAbrirBienvenida = {
+                                    modeloVista.abrirBienvenida()
                                 },
                                 alAbrirAjustesTTS = {
                                     modeloVista.abrirAjustesTTS()

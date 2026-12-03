@@ -8,11 +8,13 @@ package com.voxaccess.app.audio
  * @property idiomaPais Nombre legible del idioma y región (ej. "Español (México)").
  * @property esNatural Indica si la voz es de alta calidad según el motor TTS.
  * @property esPredeterminada Indica si es la voz predeterminada del motor en el dispositivo.
+ * @property requiereRed Indica si la voz requiere conexión a internet (de red) o funciona sin conexión (local).
  */
 data class InformacionVoz(
     val id: String,
     val nombreAmigable: String,
     val idiomaPais: String,
     val esNatural: Boolean,
-    val esPredeterminada: Boolean
+    val esPredeterminada: Boolean,
+    val requiereRed: Boolean = false
 )

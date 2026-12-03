@@ -7,7 +7,8 @@ enum class FuenteExtraccion {
     JSON_LD,
     READABILITY,
     COMBINADA,
-    FALLBACK
+    FALLBACK,
+    TEXTO_DIRECTO
 }
 
 /**

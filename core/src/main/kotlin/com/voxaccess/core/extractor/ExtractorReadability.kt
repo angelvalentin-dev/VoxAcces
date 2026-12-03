@@ -19,24 +19,38 @@ data class ParrafoArticulo(
 
 class ExtractorReadability {
 
-    private val selectoresRuido = listOf(
-        "nav", "header", "footer", "aside", "form", "iframe",
-        ".cookie", ".cookies", "#cookie-banner", ".ad", ".ads",
-        ".advertisement", ".banner-ad", ".social-share", ".share-buttons",
-        ".mw-editsection", ".reference", ".reflist", ".navbox",
-        ".sidebar", ".comments", "#comments", ".related-posts",
-        ".te-recomendamos", ".en-xataka"
-    )
+    companion object {
+        // Expresiones regulares precompiladas
+        private val REGEX_REFERENCIAS = Regex("\\[\\d+\\]")
+        private val REGEX_EDITAR = Regex("\\[editar\\]", RegexOption.IGNORE_CASE)
+        private val REGEX_ESPACIOS = Regex("\\s+")
+
+        // 24 selectores de ruido reunidos en una sola pasada sobre el DOM,
+        // respetando encabezados internos dentro de <article> o <main>.
+        private val SELECTORES_RUIDO = listOf(
+            "script", "style", "noscript", "sup.reference",
+            "nav", "header:not(article header):not(main header)", "footer", "aside", "form", "iframe",
+            ".cookie", ".cookies", "#cookie-banner", ".ad", ".ads",
+            ".advertisement", ".banner-ad", ".social-share", ".share-buttons",
+            ".mw-editsection", ".reference", ".reflist", ".navbox",
+            ".sidebar", ".comments", "#comments", ".related-posts",
+            ".te-recomendamos", ".en-xataka"
+        )
+
+        private val SELECTOR_RUIDO_UNIFICADO: String = SELECTORES_RUIDO.joinToString(", ")
+
+        private const val SELECTOR_NODOS_CONTENIDO =
+            "h1, h2, h3, h4, h5, h6, p, li, blockquote, .vox-tabla-accesible"
+    }
 
     fun extraer(docClonado: Document, url: String): ContenidoExtraido {
-        // Limpieza inicial del DOM
+        // Limpieza inicial del DOM en una sola pasada
         limpiarElementosDeRuido(docClonado)
 
         // Título prioritario
         val titulo = extraerTitulo(docClonado)
 
         // Extracción con Readability4J
-        var textoFinal = ""
         val parrafos = mutableListOf<ParrafoArticulo>()
 
         try {
@@ -62,7 +76,7 @@ class ExtractorReadability {
             procesarNodosContenido(contenedor, parrafos)
         }
 
-        textoFinal = parrafos.joinToString("\n\n") { it.texto }
+        val textoFinal = parrafos.joinToString("\n\n") { it.texto }
 
         return ContenidoExtraido(
             titulo = titulo,
@@ -72,35 +86,35 @@ class ExtractorReadability {
     }
 
     private fun limpiarElementosDeRuido(doc: Document) {
-        doc.select("script, style, noscript").remove()
-
-        for (selector in selectoresRuido) {
-            doc.select(selector).remove()
-        }
-
-        // Quitar referencias tipo [1], [2] o [editar] de Wikipedia
-        doc.select(".mw-editsection, sup.reference").remove()
+        doc.select(SELECTOR_RUIDO_UNIFICADO).remove()
     }
 
     private fun extraerTitulo(doc: Document): String {
         return doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()
             ?.ifEmpty { null }
             ?: doc.selectFirst("h1")?.text()?.trim()?.ifEmpty { null }
-            ?: doc.title().trim().substringBefore(" - ").substringBefore(" | ")
+            ?: doc.title().trim().substringBefore(" - ").substringBefore(" | ").ifEmpty { null }
             ?: "Artículo sin título"
     }
 
     private fun procesarNodosContenido(contenedor: Element, parrafos: MutableList<ParrafoArticulo>) {
-        val elementos = contenedor.select("h1, h2, h3, h4, p, li, .vox-tabla-accesible")
+        val elementos = contenedor.select(SELECTOR_NODOS_CONTENIDO)
 
         for (elem in elementos) {
+            val tag = elem.tagName().lowercase()
+
+            // Evitar duplicar párrafos contenidos dentro de un blockquote ya procesado
+            if (tag == "p" && elem.parents().any { it.tagName().equals("blockquote", ignoreCase = true) }) {
+                continue
+            }
+
             val texto = limpiarTextoParrafo(elem.text())
             if (texto.length < 5) continue
 
             // Descartar textos de ruido que quedan en párrafos
             if (esTextoDeRuido(texto)) continue
 
-            val esEncabezado = elem.tagName().startsWith("h")
+            val esEncabezado = tag.length == 2 && tag[0] == 'h' && tag[1] in '1'..'6'
             val esTabla = elem.hasClass("vox-tabla-accesible")
 
             parrafos.add(
@@ -114,21 +128,19 @@ class ExtractorReadability {
     }
 
     private fun limpiarTextoParrafo(texto: String): String {
-        return texto
-            .replace("\\[\\d+\\]".toRegex(), "") // Referencias [1], [23]
-            .replace("\\[editar\\]".toRegex(), "")
-            .replace("\\s+".toRegex(), " ")
-            .trim()
+        val sinReferencias = REGEX_REFERENCIAS.replace(texto, "")
+        val sinEditar = REGEX_EDITAR.replace(sinReferencias, "")
+        return REGEX_ESPACIOS.replace(sinEditar, " ").trim()
     }
 
     private fun esTextoDeRuido(texto: String): Boolean {
         val lower = texto.lowercase()
         return lower.startsWith("fuente de la imagen") ||
-                lower.startsWith("pie de foto") ||
-                lower.startsWith("lee también:") ||
-                lower.startsWith("en xataka |") ||
-                lower.startsWith("te recomendamos:") ||
-                lower.startsWith("suscríbete a") ||
-                lower.startsWith("copyright ©")
+            lower.startsWith("pie de foto") ||
+            lower.startsWith("lee también:") ||
+            lower.startsWith("en xataka |") ||
+            lower.startsWith("te recomendamos:") ||
+            lower.startsWith("suscríbete a") ||
+            lower.startsWith("copyright ©")
     }
 }

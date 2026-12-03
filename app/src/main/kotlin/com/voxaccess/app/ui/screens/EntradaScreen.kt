@@ -11,8 +11,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -29,15 +34,28 @@ import androidx.compose.ui.unit.sp
 import com.voxaccess.app.ui.components.VoxHeader
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
+import com.voxaccess.app.ui.viewmodel.TipoErrorEntrada
+import com.voxaccess.core.repository.EtapaCarga
 
-// Pantalla de entrada para capturar o dictar enlaces
+// Pantalla de entrada para capturar enlaces, dictar por voz o pegar texto directo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EntradaScreen(
     cargando: Boolean,
+    etapaCarga: EtapaCarga?,
     mensajeEstado: String,
+    tipoErrorEntrada: TipoErrorEntrada,
+    textoEntrada: String,
+    urlDictadaPendiente: String?,
+    hayArticuloGuardado: Boolean,
+    alCambiarTextoEntrada: (String) -> Unit,
     alProcesarUrl: (String) -> Unit,
+    alProcesarTextoDirecto: (String) -> Unit,
+    alCancelarCarga: () -> Unit,
     alIniciarDictado: () -> Unit,
+    alConfirmarDictado: () -> Unit,
+    alDescartarDictado: () -> Unit,
+    alAbrirArticuloGuardado: () -> Unit,
     alVibrarToque: () -> Unit,
     modificador: Modifier = Modifier
 ) {
@@ -45,7 +63,22 @@ fun EntradaScreen(
     val colores = TemaVox.colores
     val escala = TemaVox.escalaTexto
     var mostrarModalOpciones by remember { mutableStateOf(false) }
-    var textoManual by remember { mutableStateOf("") }
+    var mostrarModalTextoDirecto by remember { mutableStateOf(false) }
+    var textoDirectoBuffer by remember { mutableStateOf("") }
+
+    fun leerPortapapeles(): String {
+        val portapapeles = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val recorte = portapapeles.primaryClip
+        return (if ((recorte?.itemCount ?: 0) > 0) recorte?.getItemAt(0)?.text?.toString() else null) ?: ""
+    }
+
+    val textoIndicador = when {
+        !cargando -> "Listo para capturar"
+        etapaCarga == EtapaCarga.VALIDANDO -> "Validando enlace..."
+        etapaCarga == EtapaCarga.DESCARGANDO -> "Descargando artículo..."
+        etapaCarga == EtapaCarga.EXTRAYENDO -> "Extrayendo contenido..."
+        else -> "Procesando artículo..."
+    }
 
     Column(
         modifier = modificador
@@ -78,6 +111,215 @@ fun EntradaScreen(
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 )
 
+                // Confirmación de dirección dictada por voz (con botones Cargar o Editar)
+                if (!urlDictadaPendiente.isNullOrBlank() && !cargando) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colores.superficie)
+                            .then(
+                                if (colores.esAltoContraste) {
+                                    Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(20.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Confirmar enlace dictado",
+                            color = colores.primario,
+                            fontSize = 18.sp.escalar(escala),
+                            lineHeight = 24.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        OutlinedTextField(
+                            value = textoEntrada,
+                            onValueChange = alCambiarTextoEntrada,
+                            textStyle = TextStyle(
+                                fontSize = 16.sp.escalar(escala),
+                                color = colores.textoPrincipal
+                            ),
+                            label = {
+                                Text(
+                                    text = "Dirección web editable",
+                                    fontSize = 14.sp.escalar(escala)
+                                )
+                            },
+                            singleLine = false,
+                            maxLines = 3,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colores.primario,
+                                unfocusedBorderColor = if (colores.esAltoContraste) colores.bordeSuperficie else colores.varianteSuperficie,
+                                focusedTextColor = colores.textoPrincipal,
+                                unfocusedTextColor = colores.textoPrincipal,
+                                focusedLabelColor = colores.primario,
+                                unfocusedLabelColor = colores.textoSecundario,
+                                cursorColor = colores.primario
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    alVibrarToque()
+                                    alConfirmarDictado()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primario,
+                                    contentColor = colores.textoSobreAcento
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                            ) {
+                                Text(
+                                    text = "Cargar",
+                                    fontSize = 16.sp.escalar(escala),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    alVibrarToque()
+                                    alDescartarDictado()
+                                    mostrarModalOpciones = true
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                            ) {
+                                Text(
+                                    text = "Editar",
+                                    color = colores.textoPrincipal,
+                                    fontSize = 16.sp.escalar(escala),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Acciones contextuales directas cuando ocurre un error
+                if (tipoErrorEntrada != TipoErrorEntrada.NINGUNO && !cargando) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colores.superficie)
+                            .then(
+                                if (colores.esAltoContraste) {
+                                    Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(20.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Acciones sugeridas",
+                            color = colores.primario,
+                            fontSize = 16.sp.escalar(escala),
+                            lineHeight = 22.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+
+                        if ((tipoErrorEntrada == TipoErrorEntrada.RED_O_SERVIDOR ||
+                                tipoErrorEntrada == TipoErrorEntrada.CANCELADO) &&
+                            textoEntrada.isNotBlank()
+                        ) {
+                            Button(
+                                onClick = {
+                                    alVibrarToque()
+                                    alProcesarUrl(textoEntrada)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primario,
+                                    contentColor = colores.textoSobreAcento
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Reintentar", fontSize = 16.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                alVibrarToque()
+                                mostrarModalOpciones = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                        ) {
+                            Icon(Icons.Default.Edit, contentDescription = null, tint = colores.textoPrincipal, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Editar enlace", color = colores.textoPrincipal, fontSize = 16.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                        }
+
+                        if (tipoErrorEntrada == TipoErrorEntrada.BLOQUEO_O_JAVASCRIPT ||
+                            tipoErrorEntrada == TipoErrorEntrada.URL_INVALIDA
+                        ) {
+                            Button(
+                                onClick = {
+                                    alVibrarToque()
+                                    textoDirectoBuffer = leerPortapapeles()
+                                    mostrarModalTextoDirecto = true
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.secundario,
+                                    contentColor = colores.textoSobreAcento
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                            ) {
+                                Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Pegar texto", fontSize = 16.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        if (hayArticuloGuardado) {
+                            OutlinedButton(
+                                onClick = {
+                                    alVibrarToque()
+                                    alAbrirArticuloGuardado()
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                            ) {
+                                Icon(Icons.Default.LibraryBooks, contentDescription = null, tint = colores.textoPrincipal, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Abrir artículo guardado", color = colores.textoPrincipal, fontSize = 16.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.weight(1f))
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -86,12 +328,13 @@ fun EntradaScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp)
-                        .heightIn(min = 320.dp)
+                        .heightIn(min = 280.dp)
                         .clip(RoundedCornerShape(32.dp))
                         .background(colores.primario)
                         .clickable(
+                            enabled = !cargando,
                             role = Role.Button,
-                            onClickLabel = "Elegir cómo ingresar el enlace",
+                            onClickLabel = "Elegir cómo ingresar el enlace o texto",
                             onClick = {
                                 alVibrarToque()
                                 mostrarModalOpciones = true
@@ -104,7 +347,6 @@ fun EntradaScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(24.dp)
                     ) {
-                        // Icono del micrófono
                         Box(
                             modifier = Modifier
                                 .size(80.dp)
@@ -112,37 +354,72 @@ fun EntradaScreen(
                                 .background(colores.primarioResaltado.copy(alpha = 0.35f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Mic,
-                                contentDescription = null,
-                                tint = colores.textoSobreAcento,
-                                modifier = Modifier.size(46.dp)
-                            )
+                            if (cargando) {
+                                CircularProgressIndicator(
+                                    color = colores.textoSobreAcento,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Mic,
+                                    contentDescription = null,
+                                    tint = colores.textoSobreAcento,
+                                    modifier = Modifier.size(46.dp)
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.height(28.dp))
+                        Spacer(modifier = Modifier.height(24.dp))
 
                         Text(
-                            text = "Toca para dictar\no pegar enlace",
+                            text = if (cargando) textoIndicador else "Toca para dictar\no pegar enlace",
                             color = colores.textoSobreAcento,
-                            fontSize = 28.sp.escalar(escala),
+                            fontSize = 26.sp.escalar(escala),
                             fontWeight = FontWeight.Bold,
-                            lineHeight = 36.sp.escalar(escala),
+                            lineHeight = 34.sp.escalar(escala),
                             textAlign = TextAlign.Center
-                        )
-                    }
-
-                    if (cargando) {
-                        CircularProgressIndicator(
-                            color = colores.textoSobreAcento,
-                            modifier = Modifier.size(48.dp)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(32.dp))
+                // Botón accesible para cancelar descarga en curso
+                if (cargando) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            alVibrarToque()
+                            alCancelarCarga()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colores.varianteSuperficie,
+                            contentColor = colores.textoPrincipal
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .heightIn(min = 56.dp)
+                            .then(
+                                if (colores.esAltoContraste) {
+                                    Modifier.border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(14.dp))
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Cancelar carga",
+                            fontSize = 18.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
-                // Indicador de estado del micrófono
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Indicador de estado
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -158,7 +435,7 @@ fun EntradaScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = if (cargando) "Descargando artículo..." else "Listo para capturar",
+                        text = textoIndicador,
                         color = colores.textoPrincipal,
                         fontSize = 20.sp.escalar(escala),
                         lineHeight = 26.sp.escalar(escala),
@@ -207,13 +484,11 @@ fun EntradaScreen(
                     modifier = Modifier.semantics { heading() }
                 )
 
-                // Pegar desde el portapapeles
+                // Pegar enlace desde el portapapeles
                 Button(
                     onClick = {
                         alVibrarToque()
-                        val portapapeles = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        val recorte = portapapeles.primaryClip
-                        val textoPegado = (if ((recorte?.itemCount ?: 0) > 0) recorte?.getItemAt(0)?.text?.toString() else null) ?: ""
+                        val textoPegado = leerPortapapeles()
                         mostrarModalOpciones = false
                         alProcesarUrl(textoPegado)
                     },
@@ -221,13 +496,13 @@ fun EntradaScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 64.dp)
+                        .heightIn(min = 60.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.ContentPaste,
                         contentDescription = null,
                         tint = colores.textoSobreAcento,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -250,13 +525,13 @@ fun EntradaScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 64.dp)
+                        .heightIn(min = 60.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Mic,
                         contentDescription = null,
                         tint = colores.textoSobreAcento,
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -268,17 +543,46 @@ fun EntradaScreen(
                     )
                 }
 
-                // Escribir el enlace manualmente
+                // Pegar y leer texto directo (para sitios con JavaScript o acceso restringido)
+                OutlinedButton(
+                    onClick = {
+                        alVibrarToque()
+                        mostrarModalOpciones = false
+                        textoDirectoBuffer = leerPortapapeles()
+                        mostrarModalTextoDirecto = true
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Description,
+                        contentDescription = null,
+                        tint = colores.textoPrincipal,
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "Pegar y leer texto directo",
+                        color = colores.textoPrincipal,
+                        fontSize = 17.sp.escalar(escala),
+                        lineHeight = 22.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                // Escribir o editar el enlace manualmente (conserva el texto previo al ocurrir un error)
                 OutlinedTextField(
-                    value = textoManual,
-                    onValueChange = { textoManual = it },
+                    value = textoEntrada,
+                    onValueChange = alCambiarTextoEntrada,
                     textStyle = TextStyle(
                         fontSize = 16.sp.escalar(escala),
                         color = colores.textoPrincipal
                     ),
                     label = {
                         Text(
-                            text = "O escribir enlace web:",
+                            text = "O escribir / editar enlace web:",
                             fontSize = 14.sp.escalar(escala)
                         )
                     },
@@ -295,10 +599,10 @@ fun EntradaScreen(
                     trailingIcon = {
                         IconButton(
                             onClick = {
-                                if (textoManual.isNotBlank()) {
+                                if (textoEntrada.isNotBlank()) {
                                     alVibrarToque()
                                     mostrarModalOpciones = false
-                                    alProcesarUrl(textoManual)
+                                    alProcesarUrl(textoEntrada)
                                 }
                             }
                         ) {
@@ -307,6 +611,89 @@ fun EntradaScreen(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Modal para pegar y leer texto directo sin evadir bloqueos
+    if (mostrarModalTextoDirecto) {
+        ModalBottomSheet(
+            onDismissRequest = { mostrarModalTextoDirecto = false },
+            containerColor = colores.superficie,
+            contentColor = colores.textoPrincipal
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Pegar y leer texto directo",
+                    fontSize = 20.sp.escalar(escala),
+                    lineHeight = 26.sp.escalar(escala),
+                    fontWeight = FontWeight.Bold,
+                    color = colores.textoPrincipal,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = "Útil para páginas que dependen de JavaScript o restringen la descarga automática.",
+                    fontSize = 14.sp.escalar(escala),
+                    lineHeight = 20.sp.escalar(escala),
+                    color = colores.textoSecundario
+                )
+
+                OutlinedTextField(
+                    value = textoDirectoBuffer,
+                    onValueChange = { textoDirectoBuffer = it },
+                    textStyle = TextStyle(
+                        fontSize = 16.sp.escalar(escala),
+                        color = colores.textoPrincipal
+                    ),
+                    label = {
+                        Text("Contenido del artículo", fontSize = 14.sp.escalar(escala))
+                    },
+                    minLines = 5,
+                    maxLines = 10,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colores.primario,
+                        unfocusedBorderColor = if (colores.esAltoContraste) colores.bordeSuperficie else colores.varianteSuperficie,
+                        focusedTextColor = colores.textoPrincipal,
+                        unfocusedTextColor = colores.textoPrincipal,
+                        focusedLabelColor = colores.primario,
+                        unfocusedLabelColor = colores.textoSecundario,
+                        cursorColor = colores.primario
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Button(
+                    onClick = {
+                        if (textoDirectoBuffer.isNotBlank()) {
+                            alVibrarToque()
+                            mostrarModalTextoDirecto = false
+                            alProcesarTextoDirecto(textoDirectoBuffer)
+                        }
+                    },
+                    enabled = textoDirectoBuffer.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.primario,
+                        contentColor = colores.textoSobreAcento
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                ) {
+                    Text(
+                        text = "Leer texto ahora",
+                        fontSize = 17.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
             }

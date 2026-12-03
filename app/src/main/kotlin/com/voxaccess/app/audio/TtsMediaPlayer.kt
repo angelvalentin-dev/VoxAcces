@@ -110,6 +110,7 @@ class TtsMediaPlayer(
 
     override fun handleStop(): ListenableFuture<*> {
         controladorTTS.pausar()
+        com.voxaccess.app.service.ServicioLectura.instanciaActiva?.detenerServicioLimpiamente()
         return Futures.immediateVoidFuture()
     }
 
