@@ -2,6 +2,7 @@ package com.voxaccess.app
 
 import android.app.Application
 import com.voxaccess.app.audio.ControladorTTS
+import com.voxaccess.app.eyetracking.CoordinadorSeguimientoOcular
 import com.voxaccess.app.preferences.PreferenciasApp
 import com.voxaccess.app.service.ServicioLectura
 import com.voxaccess.app.util.GestorHaptico
@@ -26,6 +27,9 @@ class VoxAccessApp : Application() {
     lateinit var controladorTTS: ControladorTTS
         private set
 
+    lateinit var coordinadorOcular: CoordinadorSeguimientoOcular
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instancia = this
@@ -34,6 +38,10 @@ class VoxAccessApp : Application() {
         repositorioArticulos = RepositorioArticulos(almacenamiento = almacenamiento)
         preferencias = PreferenciasApp(this)
         gestorHaptico = GestorHaptico(this)
+        coordinadorOcular = CoordinadorSeguimientoOcular(
+            contexto = this,
+            gestorHaptico = gestorHaptico
+        )
 
         controladorTTS = ControladorTTS(
             contexto = this,

@@ -6,17 +6,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,10 +33,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.voxaccess.app.audio.InformacionVoz
+import com.voxaccess.app.eyetracking.ConfiguracionSeguimientoOcular
+import com.voxaccess.app.eyetracking.ConstantesOculares
+import com.voxaccess.app.eyetracking.ControladorFijacionOcular
 import com.voxaccess.app.preferences.PreferenciasApp
 import com.voxaccess.app.ui.components.VoxHeader
+import com.voxaccess.app.ui.eyetracking.CapaCursorOcular
+import com.voxaccess.app.ui.eyetracking.ControlesDesplazamientoOcular
+import com.voxaccess.app.ui.eyetracking.LocalContextoOcular
+import com.voxaccess.app.ui.eyetracking.blancoOcular
 import com.voxaccess.app.ui.theme.*
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -44,6 +59,7 @@ fun AjustesScreen(
     vozNaturalActiva: Boolean,
     escalaTexto: Float,
     altoContrasteActivo: Boolean,
+    configuracionOcular: ConfiguracionSeguimientoOcular,
     nombreVozSeleccionada: String,
     idVozSeleccionada: String,
     vocesDisponibles: List<InformacionVoz>,
@@ -55,6 +71,14 @@ fun AjustesScreen(
     alCambiarVozNaturalActiva: (Boolean) -> Unit,
     alCambiarEscalaTexto: (Float) -> Unit,
     alCambiarAltoContrasteActivo: (Boolean) -> Unit,
+    alCambiarSeguimientoOcularActivo: (Boolean) -> Unit,
+    alCambiarTiempoFijacionOcular: (Int) -> Unit,
+    alCambiarPausaAutomaticaMirada: (Boolean) -> Unit,
+    alCambiarDobleConfirmacionOcular: (Boolean) -> Unit,
+    alCambiarSensibilidadOcular: (Float) -> Unit,
+    alAbrirCalibracionOcular: () -> Unit,
+    alRestablecerCalibracionOcular: () -> Unit,
+    alAbrirTutorialOcular: () -> Unit,
     alSeleccionarVoz: (String) -> Unit,
     alProbarVoz: (String) -> Unit,
     alBorrarArticulosGuardados: () -> Unit,
@@ -65,6 +89,9 @@ fun AjustesScreen(
 ) {
     val colores = TemaVox.colores
     val escala = TemaVox.escalaTexto
+    val ocularActivo = LocalContextoOcular.current?.activo == true
+    val estadoScroll = rememberScrollState()
+    val alcanceCorrutina = rememberCoroutineScope()
     var mostrarSelectorVoces by remember { mutableStateOf(false) }
     var mostrarConfirmacionBorrar by remember { mutableStateOf(false) }
 
@@ -75,10 +102,28 @@ fun AjustesScreen(
     ) {
         VoxHeader(subtitulo = "Ajustes")
 
+        if (ocularActivo) {
+            ControlesDesplazamientoOcular(
+                prefijoId = "ajustes_scroll",
+                puedeSubir = estadoScroll.value > 0,
+                puedeBajar = estadoScroll.value < estadoScroll.maxValue,
+                alSubir = {
+                    alcanceCorrutina.launch {
+                        estadoScroll.animateScrollTo((estadoScroll.value - 320).coerceAtLeast(0))
+                    }
+                },
+                alBajar = {
+                    alcanceCorrutina.launch {
+                        estadoScroll.animateScrollTo((estadoScroll.value + 320).coerceAtMost(estadoScroll.maxValue))
+                    }
+                }
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(estadoScroll)
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
             Text(
@@ -118,6 +163,15 @@ fun AjustesScreen(
                                 Modifier
                             }
                         )
+                        .blancoOcular(
+                            id = "ajustes_selector_voz",
+                            etiqueta = "Cambiar voz de lectura",
+                            radioEsquina = 14.dp,
+                            alActivar = {
+                                alVibrarToque()
+                                mostrarSelectorVoces = true
+                            }
+                        )
                         .clickable(role = Role.Button, onClickLabel = "Cambiar voz de lectura") {
                             alVibrarToque()
                             mostrarSelectorVoces = true
@@ -148,6 +202,7 @@ fun AjustesScreen(
 
             // 2. Interruptor de voz natural en su propia fila independiente
             FilaInterruptorAjuste(
+                idOcular = "ajustes_voz_natural",
                 titulo = "Priorizar voz natural",
                 estadoTexto = if (vozNaturalActiva) "Activada" else "Desactivada",
                 activo = vozNaturalActiva,
@@ -167,6 +222,7 @@ fun AjustesScreen(
             val esVelocidadPorDefecto = abs(velocidadInicial - PreferenciasApp.VELOCIDAD_POR_DEFECTO) < 0.01f
 
             ControlIncrementoAccesible(
+                prefijoIdOcular = "ajustes_velocidad",
                 titulo = "Velocidad inicial",
                 valorMostrado = String.format("%.2fx", velocidadInicial).replace(".00x", ".0x"),
                 descripcionValor = "Velocidad inicial actual: ${String.format("%.2f", velocidadInicial)} por",
@@ -200,6 +256,16 @@ fun AjustesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 52.dp)
+                    .blancoOcular(
+                        id = "ajustes_restablecer_velocidad",
+                        etiqueta = "Restablecer velocidad a 1.5x",
+                        habilitado = !esVelocidadPorDefecto,
+                        radioEsquina = 12.dp,
+                        alActivar = {
+                            alVibrarToque()
+                            alRestablecerVelocidad()
+                        }
+                    )
                     .semantics {
                         contentDescription = "Restablecer velocidad inicial a 1.5 por"
                     }
@@ -224,6 +290,7 @@ fun AjustesScreen(
 
             // 4. Confirmación háptica (sin vibrar al desactivar para efecto inmediato)
             FilaInterruptorAjuste(
+                idOcular = "ajustes_haptico",
                 titulo = "Confirmación háptica",
                 estadoTexto = if (hapticoActivo) "Activada" else "Desactivada",
                 activo = hapticoActivo,
@@ -244,6 +311,7 @@ fun AjustesScreen(
             val porcentajeTexto = formatearPorcentajeTexto(escalaActualNormalizada)
             val porcentajeNumero = (escalaActualNormalizada * 100f).roundToInt()
             ControlIncrementoAccesible(
+                prefijoIdOcular = "ajustes_tamano_texto",
                 titulo = "Tamaño de textos",
                 valorMostrado = porcentajeTexto,
                 descripcionValor = "Tamaño de textos actual: $porcentajeNumero por ciento",
@@ -269,6 +337,7 @@ fun AjustesScreen(
 
             // 6. Colores de alto contraste
             FilaInterruptorAjuste(
+                idOcular = "ajustes_alto_contraste",
                 titulo = "Colores de alto contraste",
                 estadoTexto = if (altoContrasteActivo) "Activados" else "Desactivados",
                 activo = altoContrasteActivo,
@@ -282,7 +351,251 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 7. Privacidad y datos locales
+            // 7. Seguimiento ocular sin manos (MediaPipe Face Landmarker 100% local)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = colores.primario,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Text(
+                        text = "Seguimiento ocular",
+                        color = colores.textoPrincipal,
+                        fontSize = 26.sp.escalar(escala),
+                        lineHeight = 32.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                }
+
+                Text(
+                    text = "Controla toda la aplicación con la mirada usando la cámara frontal. Procesamiento 100% local con MediaPipe Face Landmarker y compatible con Interruptores por Cámara, sin enviar video ni datos externos.",
+                    color = colores.textoSecundario,
+                    fontSize = 15.sp.escalar(escala),
+                    lineHeight = 22.sp.escalar(escala)
+                )
+
+                FilaInterruptorAjuste(
+                    idOcular = "ajustes_ocular_activar",
+                    titulo = "Activar control por mirada",
+                    estadoTexto = if (configuracionOcular.activo) "Activado (local)" else "Desactivado",
+                    activo = configuracionOcular.activo,
+                    colores = colores,
+                    escala = escala,
+                    alCambiar = { nuevoEstado ->
+                        alVibrarToque()
+                        alCambiarSeguimientoOcularActivo(nuevoEstado)
+                    }
+                )
+
+                // Tiempo de fijación ocular (600 ms a 800 ms en saltos de 50 ms)
+                val tiempoMs = configuracionOcular.tiempoFijacionMs
+                ControlIncrementoAccesible(
+                    prefijoIdOcular = "ajustes_ocular_fijacion",
+                    titulo = "Tiempo de fijación",
+                    valorMostrado = "$tiempoMs ms",
+                    descripcionValor = "Tiempo de fijación actual: $tiempoMs milisegundos",
+                    descripcionDisminuir = "Disminuir tiempo de fijación",
+                    descripcionAumentar = "Aumentar tiempo de fijación",
+                    habilitadoDisminuir = tiempoMs > ConstantesOculares.TIEMPO_FIJACION_MINIMO_MS,
+                    habilitadoAumentar = tiempoMs < ConstantesOculares.TIEMPO_FIJACION_MAXIMO_MS,
+                    colores = colores,
+                    escala = escala,
+                    alDisminuir = {
+                        alVibrarToque()
+                        alCambiarTiempoFijacionOcular(tiempoMs - ConstantesOculares.PASO_TIEMPO_FIJACION_MS)
+                    },
+                    alAumentar = {
+                        alVibrarToque()
+                        alCambiarTiempoFijacionOcular(tiempoMs + ConstantesOculares.PASO_TIEMPO_FIJACION_MS)
+                    }
+                )
+
+                // Pausa y reanudación automática al apartar la vista
+                FilaInterruptorAjuste(
+                    idOcular = "ajustes_ocular_pausa_mirada",
+                    titulo = "Pausar al apartar la vista",
+                    estadoTexto = if (configuracionOcular.pausaAutomaticaMirada) {
+                        "Activada (reanuda al volver a mirar)"
+                    } else {
+                        "Desactivada"
+                    },
+                    activo = configuracionOcular.pausaAutomaticaMirada,
+                    colores = colores,
+                    escala = escala,
+                    alCambiar = { activa ->
+                        alVibrarToque()
+                        alCambiarPausaAutomaticaMirada(activa)
+                    }
+                )
+
+                // Doble confirmación anti-Toque de Midas
+                FilaInterruptorAjuste(
+                    idOcular = "ajustes_ocular_doble_confirmacion",
+                    titulo = "Doble confirmación delicada",
+                    estadoTexto = if (configuracionOcular.dobleConfirmacionDelicada) {
+                        "Activada (parpadeo largo, voz o pulsador)"
+                    } else {
+                        "Desactivada"
+                    },
+                    activo = configuracionOcular.dobleConfirmacionDelicada,
+                    colores = colores,
+                    escala = escala,
+                    alCambiar = { activa ->
+                        alVibrarToque()
+                        alCambiarDobleConfirmacionOcular(activa)
+                    }
+                )
+
+                // Sensibilidad del puntero ocular
+                val sensibilidadPorcentaje = (configuracionOcular.sensibilidad * 100f).roundToInt()
+                ControlIncrementoAccesible(
+                    prefijoIdOcular = "ajustes_ocular_sensibilidad",
+                    titulo = "Sensibilidad de mirada",
+                    valorMostrado = "$sensibilidadPorcentaje%",
+                    descripcionValor = "Sensibilidad de mirada actual: $sensibilidadPorcentaje por ciento",
+                    descripcionDisminuir = "Disminuir sensibilidad de mirada",
+                    descripcionAumentar = "Aumentar sensibilidad de mirada",
+                    habilitadoDisminuir = configuracionOcular.sensibilidad > ConstantesOculares.SENSIBILIDAD_MINIMA + 0.01f,
+                    habilitadoAumentar = configuracionOcular.sensibilidad < ConstantesOculares.SENSIBILIDAD_MAXIMA - 0.01f,
+                    colores = colores,
+                    escala = escala,
+                    alDisminuir = {
+                        alVibrarToque()
+                        alCambiarSensibilidadOcular(configuracionOcular.sensibilidad - ConstantesOculares.PASO_SENSIBILIDAD)
+                    },
+                    alAumentar = {
+                        alVibrarToque()
+                        alCambiarSensibilidadOcular(configuracionOcular.sensibilidad + ConstantesOculares.PASO_SENSIBILIDAD)
+                    }
+                )
+
+                Button(
+                    onClick = {
+                        alVibrarToque()
+                        alAbrirCalibracionOcular()
+                    },
+                    enabled = configuracionOcular.activo,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colores.secundario,
+                        contentColor = colores.textoSobreAcento
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .blancoOcular(
+                            id = "ajustes_ocular_calibrar",
+                            etiqueta = "Calibrar seguimiento ocular",
+                            habilitado = configuracionOcular.activo,
+                            radioEsquina = 12.dp,
+                            alActivar = {
+                                alVibrarToque()
+                                alAbrirCalibracionOcular()
+                            }
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CenterFocusStrong,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (configuracionOcular.calibracion.calibrado) {
+                            "Recalibrar mirada (5 puntos · Calibrado)"
+                        } else {
+                            "Calibrar mirada (5 puntos)"
+                        },
+                        fontSize = 16.sp.escalar(escala),
+                        lineHeight = 22.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (configuracionOcular.calibracion.calibrado) {
+                    OutlinedButton(
+                        onClick = {
+                            alVibrarToque()
+                            alRestablecerCalibracionOcular()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .blancoOcular(
+                                id = "ajustes_ocular_restablecer_cal",
+                                etiqueta = "Restablecer calibración ocular",
+                                radioEsquina = 12.dp,
+                                alActivar = {
+                                    alVibrarToque()
+                                    alRestablecerCalibracionOcular()
+                                }
+                            )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = null,
+                            tint = colores.primario,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Restablecer calibración",
+                            color = colores.textoPrincipal,
+                            fontSize = 15.5.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        alVibrarToque()
+                        alAbrirTutorialOcular()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .blancoOcular(
+                            id = "ajustes_ocular_tutorial",
+                            etiqueta = "Ver tutorial de seguimiento ocular",
+                            radioEsquina = 12.dp,
+                            alActivar = {
+                                alVibrarToque()
+                                alAbrirTutorialOcular()
+                            }
+                        )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.School,
+                        contentDescription = null,
+                        tint = colores.primario,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Ver tutorial de seguimiento ocular",
+                        color = colores.textoPrincipal,
+                        fontSize = 16.sp.escalar(escala),
+                        lineHeight = 22.sp.escalar(escala),
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            SeparadorAjustes(colores)
+
+            // 8. Privacidad y datos locales
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -323,6 +636,17 @@ fun AjustesScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 56.dp)
+                        .blancoOcular(
+                            id = "ajustes_borrar_articulos",
+                            etiqueta = "Borrar artículos guardados",
+                            requiereDobleConfirmacion = true,
+                            descripcionConfirmacion = "Se eliminarán todos los artículos guardados localmente y tu posición de lectura actual.",
+                            radioEsquina = 12.dp,
+                            alActivar = {
+                                alVibrarToque()
+                                alBorrarArticulosGuardados()
+                            }
+                        )
                 ) {
                     Icon(
                         imageVector = Icons.Default.DeleteOutline,
@@ -343,7 +667,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 8. Reabrir guía de bienvenida
+            // 9. Reabrir guía de bienvenida
             OutlinedButton(
                 onClick = {
                     alVibrarToque()
@@ -353,6 +677,15 @@ fun AjustesScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 56.dp)
+                    .blancoOcular(
+                        id = "ajustes_ver_bienvenida",
+                        etiqueta = "Ver guía de bienvenida",
+                        radioEsquina = 12.dp,
+                        alActivar = {
+                            alVibrarToque()
+                            alAbrirBienvenida()
+                        }
+                    )
             ) {
                 Icon(
                     imageVector = Icons.Default.HelpOutline,
@@ -374,243 +707,246 @@ fun AjustesScreen(
         }
     }
 
-    // Confirmación para borrar los artículos guardados
+    // Confirmación para borrar los artículos guardados (táctil y ocular)
     if (mostrarConfirmacionBorrar) {
-        AlertDialog(
+        Dialog(
             onDismissRequest = { mostrarConfirmacionBorrar = false },
-            containerColor = colores.superficie,
-            titleContentColor = colores.textoPrincipal,
-            textContentColor = colores.textoPrincipal,
-            title = {
-                Text(
-                    text = "¿Borrar artículos guardados?",
-                    fontSize = 20.sp.escalar(escala),
-                    lineHeight = 26.sp.escalar(escala),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "Se eliminarán todos los artículos guardados localmente y la posición de lectura actual. Esta acción no se puede deshacer.",
-                    fontSize = 15.sp.escalar(escala),
-                    lineHeight = 22.sp.escalar(escala)
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        alVibrarToque()
-                        mostrarConfirmacionBorrar = false
-                        alBorrarArticulosGuardados()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colores.primario,
-                        contentColor = colores.textoSobreAcento
-                    )
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Surface(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .then(
+                            if (colores.esAltoContraste) {
+                                Modifier.border(2.dp, colores.bordeSuperficie, RoundedCornerShape(24.dp))
+                            } else {
+                                Modifier
+                            }
+                        ),
+                    shape = RoundedCornerShape(24.dp),
+                    color = colores.superficie,
+                    contentColor = colores.textoPrincipal
                 ) {
-                    Text("Borrar todo", fontSize = 15.sp.escalar(escala), fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        alVibrarToque()
-                        mostrarConfirmacionBorrar = false
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Text(
+                            text = "¿Borrar artículos guardados?",
+                            fontSize = 20.sp.escalar(escala),
+                            lineHeight = 26.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.semantics { heading() }
+                        )
+                        Text(
+                            text = "Se eliminarán todos los artículos guardados localmente y la posición de lectura actual. Esta acción no se puede deshacer.",
+                            fontSize = 15.sp.escalar(escala),
+                            lineHeight = 22.sp.escalar(escala),
+                            color = colores.textoSecundario
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    alVibrarToque()
+                                    mostrarConfirmacionBorrar = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .blancoOcular(
+                                        id = "dialog_borrar_cancelar",
+                                        etiqueta = "Cancelar borrado",
+                                        capa = ControladorFijacionOcular.CAPA_DIALOGO,
+                                        radioEsquina = 12.dp,
+                                        alActivar = {
+                                            alVibrarToque()
+                                            mostrarConfirmacionBorrar = false
+                                        }
+                                    )
+                            ) {
+                                Text("Cancelar", color = colores.textoPrincipal, fontSize = 15.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                            }
+                            Button(
+                                onClick = {
+                                    alVibrarToque()
+                                    mostrarConfirmacionBorrar = false
+                                    alBorrarArticulosGuardados()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colores.primario,
+                                    contentColor = colores.textoSobreAcento
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .blancoOcular(
+                                        id = "dialog_borrar_confirmar",
+                                        etiqueta = "Borrar todo",
+                                        capa = ControladorFijacionOcular.CAPA_DIALOGO,
+                                        requiereDobleConfirmacion = true,
+                                        descripcionConfirmacion = "Se eliminarán definitivamente los artículos guardados.",
+                                        radioEsquina = 12.dp,
+                                        alActivar = {
+                                            alVibrarToque()
+                                            mostrarConfirmacionBorrar = false
+                                            alBorrarArticulosGuardados()
+                                        }
+                                    )
+                            ) {
+                                Text("Borrar todo", fontSize = 15.sp.escalar(escala), fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
-                ) {
-                    Text("Cancelar", color = colores.textoPrincipal, fontSize = 15.sp.escalar(escala))
                 }
+
+                CapaCursorOcular()
             }
-        )
+        }
     }
 
-    // Selector de voces instaladas
+    // Selector de voces instaladas (100% navegable por mirada)
     if (mostrarSelectorVoces) {
+        val estadoListaVoces = rememberLazyListState()
+        val alcanceListaVoces = rememberCoroutineScope()
         ModalBottomSheet(
             onDismissRequest = { mostrarSelectorVoces = false },
             containerColor = colores.superficie,
             contentColor = colores.textoPrincipal
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
-                    .then(
-                        if (colores.esAltoContraste) {
-                            Modifier
-                                .border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(20.dp))
-                                .padding(16.dp)
-                        } else {
-                            Modifier
-                        }
-                    )
-            ) {
-                Text(
-                    text = "Seleccionar voz del sistema",
-                    fontSize = 20.sp.escalar(escala),
-                    lineHeight = 26.sp.escalar(escala),
-                    fontWeight = FontWeight.Bold,
-                    color = colores.textoPrincipal,
-                    modifier = Modifier.semantics { heading() }
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Puedes escuchar una muestra corta antes de elegir una voz sin perder tu artículo abierto.",
-                    fontSize = 14.sp.escalar(escala),
-                    lineHeight = 20.sp.escalar(escala),
-                    color = colores.textoSecundario
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-
-                if (cargandoVoces) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                        .then(
+                            if (colores.esAltoContraste) {
+                                Modifier
+                                    .border(1.5.dp, colores.bordeSuperficie, RoundedCornerShape(20.dp))
+                                    .padding(16.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 24.dp),
-                        horizontalArrangement = Arrangement.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        CircularProgressIndicator(
-                            color = colores.primario,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = "Consultando voces instaladas…",
-                            color = colores.textoSecundario,
-                            fontSize = 16.sp.escalar(escala)
+                            text = "Seleccionar voz del sistema",
+                            fontSize = 20.sp.escalar(escala),
+                            lineHeight = 26.sp.escalar(escala),
+                            fontWeight = FontWeight.Bold,
+                            color = colores.textoPrincipal,
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics { heading() }
                         )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxHeight(0.65f),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Opción fija al inicio: Usar voz predeterminada del sistema
-                        item(key = "voz_predeterminada_sistema") {
-                            val predeterminadaActiva = idVozSeleccionada.isBlank()
-                            Row(
+                        if (ocularActivo) {
+                            OutlinedButton(
+                                onClick = {
+                                    alVibrarToque()
+                                    mostrarSelectorVoces = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (predeterminadaActiva) colores.primario else colores.varianteSuperficie)
-                                    .then(
-                                        if (!predeterminadaActiva && colores.esAltoContraste) {
-                                            Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(10.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    )
-                                    .heightIn(min = 56.dp)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clickable(role = Role.RadioButton) {
+                                    .heightIn(min = 48.dp)
+                                    .blancoOcular(
+                                        id = "modal_voces_cerrar",
+                                        etiqueta = "Cerrar selector de voces",
+                                        capa = ControladorFijacionOcular.CAPA_MODAL,
+                                        radioEsquina = 12.dp,
+                                        alActivar = {
                                             alVibrarToque()
-                                            alSeleccionarVoz("")
                                             mostrarSelectorVoces = false
                                         }
-                                        .semantics(mergeDescendants = true) {
-                                            selected = predeterminadaActiva
-                                            contentDescription = "Usar voz predeterminada del sistema" +
-                                                if (predeterminadaActiva) ", seleccionada" else ""
-                                        }
-                                        .padding(end = 8.dp)
-                                ) {
-                                    Text(
-                                        text = "Usar voz predeterminada del sistema",
-                                        color = if (predeterminadaActiva) colores.textoSobreAcento else colores.textoPrincipal,
-                                        fontSize = 16.sp.escalar(escala),
-                                        lineHeight = 22.sp.escalar(escala),
-                                        fontWeight = FontWeight.Bold
                                     )
-                                    Text(
-                                        text = "Selección automática según los ajustes de Android",
-                                        color = if (predeterminadaActiva) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
-                                        fontSize = 13.sp.escalar(escala),
-                                        lineHeight = 18.sp.escalar(escala)
-                                    )
-                                }
-
-                                IconButton(
-                                    onClick = {
-                                        alVibrarToque()
-                                        alProbarVoz("")
-                                    },
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .semantics {
-                                            contentDescription = "Escuchar muestra de la voz predeterminada del sistema"
-                                        }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = null,
-                                        tint = if (predeterminadaActiva) colores.textoSobreAcento else colores.primario
-                                    )
-                                }
+                            ) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = colores.textoPrincipal)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Cerrar", color = colores.textoPrincipal, fontWeight = FontWeight.Bold)
                             }
                         }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Puedes escuchar una muestra corta antes de elegir una voz sin perder tu artículo abierto.",
+                        fontSize = 14.sp.escalar(escala),
+                        lineHeight = 20.sp.escalar(escala),
+                        color = colores.textoSecundario
+                    )
 
-                        if (vocesDisponibles.isEmpty()) {
-                            item(key = "sin_voces_extras") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    Text(
-                                        text = "No se detectaron voces adicionales instaladas para este idioma. Puedes descargar voces desde los ajustes de síntesis de voz de Android.",
-                                        color = colores.textoSecundario,
-                                        fontSize = 14.sp.escalar(escala),
-                                        lineHeight = 20.sp.escalar(escala)
-                                    )
-                                    Button(
-                                        onClick = {
-                                            alVibrarToque()
-                                            alAbrirAjustesTTS()
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = colores.primario,
-                                            contentColor = colores.textoSobreAcento
-                                        ),
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 52.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Settings,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Abrir ajustes de texto a voz",
-                                            fontSize = 16.sp.escalar(escala),
-                                            lineHeight = 22.sp.escalar(escala),
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                    if (ocularActivo && !cargandoVoces) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        ControlesDesplazamientoOcular(
+                            prefijoId = "modal_voces_scroll",
+                            capa = ControladorFijacionOcular.CAPA_MODAL,
+                            puedeSubir = estadoListaVoces.canScrollBackward,
+                            puedeBajar = estadoListaVoces.canScrollForward,
+                            alSubir = {
+                                alcanceListaVoces.launch {
+                                    val destino = (estadoListaVoces.firstVisibleItemIndex - 2).coerceAtLeast(0)
+                                    estadoListaVoces.animateScrollToItem(destino)
+                                }
+                            },
+                            alBajar = {
+                                alcanceListaVoces.launch {
+                                    val maxIdx = vocesDisponibles.size.coerceAtLeast(0)
+                                    val destino = (estadoListaVoces.firstVisibleItemIndex + 2).coerceAtMost(maxIdx)
+                                    estadoListaVoces.animateScrollToItem(destino)
                                 }
                             }
-                        } else {
-                            items(vocesDisponibles, key = { it.id }) { voz ->
-                                val esSeleccionada = voz.id.equals(idVozSeleccionada, ignoreCase = true)
-                                val tipoRedTexto = if (voz.requiereRed) "De red" else "Local"
+                        )
+                    }
 
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (cargandoVoces) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                color = colores.primario,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Spacer(modifier = Modifier.width(16.dp))
+                            Text(
+                                text = "Consultando voces instaladas…",
+                                color = colores.textoSecundario,
+                                fontSize = 16.sp.escalar(escala)
+                            )
+                        }
+                    } else {
+                        LazyColumn(
+                            state = estadoListaVoces,
+                            modifier = Modifier.fillMaxHeight(0.6f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            // Opción fija al inicio: Usar voz predeterminada del sistema
+                            item(key = "voz_predeterminada_sistema") {
+                                val predeterminadaActiva = idVozSeleccionada.isBlank()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(if (esSeleccionada) colores.primario else colores.varianteSuperficie)
+                                        .background(if (predeterminadaActiva) colores.primario else colores.varianteSuperficie)
                                         .then(
-                                            if (!esSeleccionada && colores.esAltoContraste) {
+                                            if (!predeterminadaActiva && colores.esAltoContraste) {
                                                 Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(10.dp))
                                             } else {
                                                 Modifier
@@ -624,68 +960,238 @@ fun AjustesScreen(
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .blancoOcular(
+                                                id = "modal_voz_predeterminada",
+                                                etiqueta = "Voz predeterminada del sistema",
+                                                capa = ControladorFijacionOcular.CAPA_MODAL,
+                                                radioEsquina = 10.dp,
+                                                alActivar = {
+                                                    alVibrarToque()
+                                                    alSeleccionarVoz("")
+                                                    mostrarSelectorVoces = false
+                                                }
+                                            )
                                             .clickable(role = Role.RadioButton) {
                                                 alVibrarToque()
-                                                alSeleccionarVoz(voz.id)
+                                                alSeleccionarVoz("")
                                                 mostrarSelectorVoces = false
                                             }
                                             .semantics(mergeDescendants = true) {
-                                                selected = esSeleccionada
-                                                contentDescription = buildString {
-                                                    append(voz.nombreAmigable)
-                                                    append(", voz ")
-                                                    append(tipoRedTexto.lowercase())
-                                                    if (voz.esNatural) append(", alta calidad")
-                                                    if (voz.esPredeterminada) append(", predeterminada del sistema")
-                                                    if (esSeleccionada) append(", seleccionada")
-                                                }
+                                                selected = predeterminadaActiva
+                                                contentDescription = "Usar voz predeterminada del sistema" +
+                                                    if (predeterminadaActiva) ", seleccionada" else ""
                                             }
                                             .padding(end = 8.dp)
                                     ) {
                                         Text(
-                                            text = voz.nombreAmigable,
-                                            color = if (esSeleccionada) colores.textoSobreAcento else colores.textoPrincipal,
+                                            text = "Usar voz predeterminada del sistema",
+                                            color = if (predeterminadaActiva) colores.textoSobreAcento else colores.textoPrincipal,
                                             fontSize = 16.sp.escalar(escala),
                                             lineHeight = 22.sp.escalar(escala),
-                                            fontWeight = if (esSeleccionada) FontWeight.Bold else FontWeight.Normal
+                                            fontWeight = FontWeight.Bold
                                         )
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        val etiquetas = buildString {
-                                            append(tipoRedTexto)
-                                            if (voz.esNatural) append(" · Natural")
-                                            if (voz.esPredeterminada) append(" · Predeterminada")
-                                        }
                                         Text(
-                                            text = etiquetas,
-                                            color = if (esSeleccionada) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
+                                            text = "Selección automática según los ajustes de Android",
+                                            color = if (predeterminadaActiva) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
                                             fontSize = 13.sp.escalar(escala),
                                             lineHeight = 18.sp.escalar(escala)
                                         )
                                     }
 
-                                    // Botón para escuchar una muestra corta antes de elegir
                                     IconButton(
                                         onClick = {
                                             alVibrarToque()
-                                            alProbarVoz(voz.id)
+                                            alProbarVoz("")
                                         },
                                         modifier = Modifier
                                             .size(48.dp)
+                                            .blancoOcular(
+                                                id = "modal_voz_predeterminada_probar",
+                                                etiqueta = "Probar voz predeterminada",
+                                                capa = ControladorFijacionOcular.CAPA_MODAL,
+                                                radioEsquina = 12.dp,
+                                                alActivar = {
+                                                    alVibrarToque()
+                                                    alProbarVoz("")
+                                                }
+                                            )
                                             .semantics {
-                                                contentDescription = "Escuchar muestra de ${voz.nombreAmigable}"
+                                                contentDescription = "Escuchar muestra de la voz predeterminada del sistema"
                                             }
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.PlayArrow,
                                             contentDescription = null,
-                                            tint = if (esSeleccionada) colores.textoSobreAcento else colores.primario
+                                            tint = if (predeterminadaActiva) colores.textoSobreAcento else colores.primario
                                         )
+                                    }
+                                }
+                            }
+
+                            if (vocesDisponibles.isEmpty()) {
+                                item(key = "sin_voces_extras") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Text(
+                                            text = "No se detectaron voces adicionales instaladas para este idioma. Puedes descargar voces desde los ajustes de síntesis de voz de Android.",
+                                            color = colores.textoSecundario,
+                                            fontSize = 14.sp.escalar(escala),
+                                            lineHeight = 20.sp.escalar(escala)
+                                        )
+                                        Button(
+                                            onClick = {
+                                                alVibrarToque()
+                                                alAbrirAjustesTTS()
+                                            },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colores.primario,
+                                                contentColor = colores.textoSobreAcento
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 52.dp)
+                                                .blancoOcular(
+                                                    id = "modal_voces_abrir_tts",
+                                                    etiqueta = "Abrir ajustes de texto a voz",
+                                                    capa = ControladorFijacionOcular.CAPA_MODAL,
+                                                    radioEsquina = 12.dp,
+                                                    alActivar = {
+                                                        alVibrarToque()
+                                                        alAbrirAjustesTTS()
+                                                    }
+                                                )
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Settings,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Abrir ajustes de texto a voz",
+                                                fontSize = 16.sp.escalar(escala),
+                                                lineHeight = 22.sp.escalar(escala),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                items(vocesDisponibles, key = { it.id }) { voz ->
+                                    val esSeleccionada = voz.id.equals(idVozSeleccionada, ignoreCase = true)
+                                    val tipoRedTexto = if (voz.requiereRed) "De red" else "Local"
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (esSeleccionada) colores.primario else colores.varianteSuperficie)
+                                            .then(
+                                                if (!esSeleccionada && colores.esAltoContraste) {
+                                                    Modifier.border(1.dp, colores.bordeSuperficie, RoundedCornerShape(10.dp))
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .heightIn(min = 56.dp)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .blancoOcular(
+                                                    id = "modal_voz_${voz.id}",
+                                                    etiqueta = voz.nombreAmigable,
+                                                    capa = ControladorFijacionOcular.CAPA_MODAL,
+                                                    radioEsquina = 10.dp,
+                                                    alActivar = {
+                                                        alVibrarToque()
+                                                        alSeleccionarVoz(voz.id)
+                                                        mostrarSelectorVoces = false
+                                                    }
+                                                )
+                                                .clickable(role = Role.RadioButton) {
+                                                    alVibrarToque()
+                                                    alSeleccionarVoz(voz.id)
+                                                    mostrarSelectorVoces = false
+                                                }
+                                                .semantics(mergeDescendants = true) {
+                                                    selected = esSeleccionada
+                                                    contentDescription = buildString {
+                                                        append(voz.nombreAmigable)
+                                                        append(", voz ")
+                                                        append(tipoRedTexto.lowercase())
+                                                        if (voz.esNatural) append(", alta calidad")
+                                                        if (voz.esPredeterminada) append(", predeterminada del sistema")
+                                                        if (esSeleccionada) append(", seleccionada")
+                                                    }
+                                                }
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = voz.nombreAmigable,
+                                                color = if (esSeleccionada) colores.textoSobreAcento else colores.textoPrincipal,
+                                                fontSize = 16.sp.escalar(escala),
+                                                lineHeight = 22.sp.escalar(escala),
+                                                fontWeight = if (esSeleccionada) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            val etiquetas = buildString {
+                                                append(tipoRedTexto)
+                                                if (voz.esNatural) append(" · Natural")
+                                                if (voz.esPredeterminada) append(" · Predeterminada")
+                                            }
+                                            Text(
+                                                text = etiquetas,
+                                                color = if (esSeleccionada) colores.textoSobreAcento.copy(alpha = 0.85f) else colores.textoSecundario,
+                                                fontSize = 13.sp.escalar(escala),
+                                                lineHeight = 18.sp.escalar(escala)
+                                            )
+                                        }
+
+                                        // Botón para escuchar una muestra corta antes de elegir
+                                        IconButton(
+                                            onClick = {
+                                                alVibrarToque()
+                                                alProbarVoz(voz.id)
+                                            },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .blancoOcular(
+                                                    id = "modal_voz_probar_${voz.id}",
+                                                    etiqueta = "Probar ${voz.nombreAmigable}",
+                                                    capa = ControladorFijacionOcular.CAPA_MODAL,
+                                                    radioEsquina = 12.dp,
+                                                    alActivar = {
+                                                        alVibrarToque()
+                                                        alProbarVoz(voz.id)
+                                                    }
+                                                )
+                                                .semantics {
+                                                    contentDescription = "Escuchar muestra de ${voz.nombreAmigable}"
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                tint = if (esSeleccionada) colores.textoSobreAcento else colores.primario
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+
+                CapaCursorOcular(modificador = Modifier.matchParentSize())
             }
         }
     }
@@ -711,6 +1217,7 @@ private fun coloresInterruptor(colores: PaletaColoresVox): SwitchColors {
 
 @Composable
 private fun FilaInterruptorAjuste(
+    idOcular: String,
     titulo: String,
     estadoTexto: String,
     activo: Boolean,
@@ -718,7 +1225,18 @@ private fun FilaInterruptorAjuste(
     escala: Float,
     alCambiar: (Boolean) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .blancoOcular(
+                id = idOcular,
+                etiqueta = titulo,
+                radioEsquina = 12.dp,
+                alActivar = { alCambiar(!activo) }
+            )
+            .padding(vertical = 4.dp)
+    ) {
         Text(
             text = titulo,
             color = colores.textoPrincipal,
@@ -760,6 +1278,7 @@ private fun FilaInterruptorAjuste(
 
 @Composable
 private fun ControlIncrementoAccesible(
+    prefijoIdOcular: String,
     titulo: String,
     valorMostrado: String,
     descripcionValor: String,
@@ -803,6 +1322,13 @@ private fun ControlIncrementoAccesible(
                             Modifier
                         }
                     )
+                    .blancoOcular(
+                        id = "${prefijoIdOcular}_menos",
+                        etiqueta = descripcionDisminuir,
+                        habilitado = habilitadoDisminuir,
+                        radioEsquina = 18.dp,
+                        alActivar = alDisminuir
+                    )
                     .clickable(enabled = habilitadoDisminuir, role = Role.Button, onClick = alDisminuir)
                     .semantics { contentDescription = descripcionDisminuir },
                 contentAlignment = Alignment.Center
@@ -839,6 +1365,13 @@ private fun ControlIncrementoAccesible(
                         } else {
                             Modifier
                         }
+                    )
+                    .blancoOcular(
+                        id = "${prefijoIdOcular}_mas",
+                        etiqueta = descripcionAumentar,
+                        habilitado = habilitadoAumentar,
+                        radioEsquina = 18.dp,
+                        alActivar = alAumentar
                     )
                     .clickable(enabled = habilitadoAumentar, role = Role.Button, onClick = alAumentar)
                     .semantics { contentDescription = descripcionAumentar },

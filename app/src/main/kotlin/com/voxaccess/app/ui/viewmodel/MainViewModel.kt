@@ -9,6 +9,9 @@ import com.voxaccess.app.VoxAccessApp
 import com.voxaccess.app.audio.ControladorTTS
 import com.voxaccess.app.audio.EstadoReproductor
 import com.voxaccess.app.audio.InformacionVoz
+import com.voxaccess.app.eyetracking.CalibracionOcular
+import com.voxaccess.app.eyetracking.ConfiguracionSeguimientoOcular
+import com.voxaccess.app.eyetracking.CoordinadorSeguimientoOcular
 import com.voxaccess.app.preferences.PreferenciasApp
 import com.voxaccess.app.service.ServicioLectura
 import com.voxaccess.app.ui.components.VoxPantalla
@@ -46,6 +49,7 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     val gestorHaptico = aplicacionVox.gestorHaptico
 
     val controladorTTS: ControladorTTS = aplicacionVox.controladorTTS
+    val coordinadorOcular: CoordinadorSeguimientoOcular = aplicacionVox.coordinadorOcular
 
     private var trabajoCarga: Job? = null
 
@@ -81,6 +85,15 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     private val _mostrarBienvenidaManual = MutableStateFlow(false)
     val mostrarBienvenidaManual: StateFlow<Boolean> = _mostrarBienvenidaManual.asStateFlow()
 
+    private val _mostrarTutorialOcular = MutableStateFlow(false)
+    val mostrarTutorialOcular: StateFlow<Boolean> = _mostrarTutorialOcular.asStateFlow()
+
+    private val _mostrarCalibracionOcular = MutableStateFlow(false)
+    val mostrarCalibracionOcular: StateFlow<Boolean> = _mostrarCalibracionOcular.asStateFlow()
+
+    private val _pausadoAutomaticamentePorMirada = MutableStateFlow(false)
+    val pausadoAutomaticamentePorMirada: StateFlow<Boolean> = _pausadoAutomaticamentePorMirada.asStateFlow()
+
     private val _mensajeAjustes = MutableStateFlow<String?>(null)
     val mensajeAjustes: StateFlow<String?> = _mensajeAjustes.asStateFlow()
 
@@ -95,6 +108,8 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     val escalaTexto = preferencias.flujoEscalaTexto
     val altoContrasteActivo = preferencias.flujoAltoContraste
     val bienvenidaVista = preferencias.flujoBienvenidaVista
+    val configuracionOcular = preferencias.flujoConfiguracionOcular
+    val tutorialOcularVisto = preferencias.flujoTutorialOcularVisto
 
     val vocesDisponibles: StateFlow<List<InformacionVoz>> = controladorTTS.vocesInfoDisponibles
 
@@ -172,6 +187,43 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
                 voz to natural
             }.collect { (voz, natural) ->
                 controladorTTS.configurarVozPreferida(voz, natural)
+            }
+        }
+
+        // Sincronizar configuración de seguimiento ocular con el coordinador
+        viewModelScope.launch {
+            configuracionOcular.collect { config ->
+                coordinadorOcular.actualizarConfiguracion(config)
+                if (!config.activo || !config.pausaAutomaticaMirada) {
+                    _pausadoAutomaticamentePorMirada.value = false
+                }
+            }
+        }
+
+        // Pausa y reanudación automática al apartar o regresar la vista a la pantalla
+        viewModelScope.launch {
+            combine(
+                configuracionOcular,
+                coordinadorOcular.estadoMirada.map { it.mirandoPantalla }.distinctUntilChanged(),
+                coordinadorOcular.calibracionEnCurso
+            ) { config, mirandoPantalla, calibrando ->
+                Triple(config, mirandoPantalla, calibrando)
+            }.collect { (config, mirandoPantalla, calibrando) ->
+                if (!config.activo || !config.pausaAutomaticaMirada || calibrando) return@collect
+                if (!mirandoPantalla) {
+                    if (controladorTTS.estado.value.reproduciendo) {
+                        _pausadoAutomaticamentePorMirada.value = true
+                        controladorTTS.pausar()
+                    }
+                } else {
+                    if (_pausadoAutomaticamentePorMirada.value &&
+                        !controladorTTS.estado.value.reproduciendo &&
+                        controladorTTS.estado.value.totalOraciones > 0
+                    ) {
+                        _pausadoAutomaticamentePorMirada.value = false
+                        controladorTTS.reproducir()
+                    }
+                }
             }
         }
     }
@@ -346,6 +398,8 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
     }
 
     fun alternarPausa() {
+        // Una acción manual sobre pausa/reanudar anula cualquier pausa automática por mirada pendiente
+        _pausadoAutomaticamentePorMirada.value = false
         controladorTTS.alternarPausaReanudar()
     }
 
@@ -445,6 +499,89 @@ class MainViewModel(aplicacion: Application) : AndroidViewModel(aplicacion) {
 
     fun abrirBienvenida() {
         _mostrarBienvenidaManual.value = true
+    }
+
+    fun cambiarSeguimientoOcularActivo(activo: Boolean) {
+        viewModelScope.launch {
+            preferencias.guardarSeguimientoOcularActivo(activo)
+            if (activo) {
+                val yaVioTutorial = preferencias.flujoTutorialOcularVisto.first()
+                if (!yaVioTutorial) {
+                    _mostrarTutorialOcular.value = true
+                }
+            } else {
+                _pausadoAutomaticamentePorMirada.value = false
+                _mostrarCalibracionOcular.value = false
+                coordinadorOcular.establecerCalibracionEnCurso(false)
+            }
+        }
+    }
+
+    fun cambiarTiempoFijacionOcular(ms: Int) {
+        viewModelScope.launch {
+            preferencias.guardarTiempoFijacionOcular(ms)
+        }
+    }
+
+    fun cambiarPausaAutomaticaMirada(activa: Boolean) {
+        viewModelScope.launch {
+            preferencias.guardarPausaAutomaticaMirada(activa)
+            if (!activa) {
+                _pausadoAutomaticamentePorMirada.value = false
+            }
+        }
+    }
+
+    fun cambiarDobleConfirmacionOcular(activa: Boolean) {
+        viewModelScope.launch {
+            preferencias.guardarDobleConfirmacionOcular(activa)
+        }
+    }
+
+    fun cambiarSensibilidadOcular(sensibilidad: Float) {
+        viewModelScope.launch {
+            preferencias.guardarSensibilidadOcular(sensibilidad)
+        }
+    }
+
+    fun abrirTutorialOcular() {
+        _mostrarTutorialOcular.value = true
+    }
+
+    fun cerrarTutorialOcular(iniciarCalibracion: Boolean = false) {
+        _mostrarTutorialOcular.value = false
+        viewModelScope.launch {
+            preferencias.guardarTutorialOcularVisto(true)
+        }
+        if (iniciarCalibracion) {
+            abrirCalibracionOcular()
+        }
+    }
+
+    fun abrirCalibracionOcular() {
+        coordinadorOcular.establecerCalibracionEnCurso(true)
+        _mostrarCalibracionOcular.value = true
+    }
+
+    fun cerrarCalibracionOcular() {
+        _mostrarCalibracionOcular.value = false
+        coordinadorOcular.establecerCalibracionEnCurso(false)
+    }
+
+    fun guardarCalibracionOcular(calibracion: CalibracionOcular) {
+        _mostrarCalibracionOcular.value = false
+        coordinadorOcular.establecerCalibracionEnCurso(false)
+        viewModelScope.launch {
+            preferencias.guardarCalibracionOcular(calibracion)
+            _mensajeAjustes.value = "Calibración ocular guardada correctamente."
+        }
+    }
+
+    fun restablecerCalibracionOcular() {
+        viewModelScope.launch {
+            preferencias.restablecerCalibracionOcular()
+            _mensajeAjustes.value = "Calibración ocular restablecida a valores predeterminados."
+        }
     }
 
     fun abrirAjustesTTS() {

@@ -23,6 +23,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.voxaccess.app.eyetracking.ControladorFijacionOcular
+import com.voxaccess.app.ui.eyetracking.blancoOcular
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
@@ -61,6 +63,13 @@ fun VoxBottomBar(
                     .heightIn(min = 68.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(colorFondo)
+                    .blancoOcular(
+                        id = "tab_${pantalla.name.lowercase()}",
+                        etiqueta = "Pestaña ${pantalla.titulo.lowercase()}",
+                        capa = ControladorFijacionOcular.CAPA_PRINCIPAL,
+                        radioEsquina = 8.dp,
+                        alActivar = { alSeleccionarPantalla(pantalla) }
+                    )
                     .clickable(
                         role = Role.Tab,
                         onClick = { alSeleccionarPantalla(pantalla) }

@@ -1,6 +1,8 @@
 package com.voxaccess.app.preferences
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.voxaccess.app.eyetracking.CalibracionOcular
+import com.voxaccess.app.eyetracking.ConstantesOculares
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,5 +97,51 @@ class PreferenciasAppTest {
         val posLimpia = preferencias.flujoPosicionLectura.first()
         assertEquals("", posLimpia.articuloId)
         assertEquals(0, posLimpia.indiceOracion)
+    }
+
+    @Test
+    fun configuracionOcularPersisteYAcotaTiempoDeFijacionYCalibracion() = runBlocking {
+        val inicial = preferencias.flujoConfiguracionOcular.first()
+        assertFalse(inicial.activo)
+        assertEquals(ConstantesOculares.TIEMPO_FIJACION_DEFECTO_MS, inicial.tiempoFijacionMs)
+        assertTrue(inicial.pausaAutomaticaMirada)
+        assertTrue(inicial.dobleConfirmacionDelicada)
+        assertFalse(preferencias.flujoTutorialOcularVisto.first())
+
+        preferencias.guardarSeguimientoOcularActivo(true)
+        preferencias.guardarTiempoFijacionOcular(950) // debe acotarse a 800 ms
+        preferencias.guardarPausaAutomaticaMirada(false)
+        preferencias.guardarDobleConfirmacionOcular(false)
+        preferencias.guardarSensibilidadOcular(1.4f)
+        preferencias.guardarTutorialOcularVisto(true)
+        preferencias.guardarCalibracionOcular(
+            CalibracionOcular(
+                minX = -0.25f,
+                maxX = 0.25f,
+                minY = -0.20f,
+                maxY = 0.20f,
+                centroX = 0.01f,
+                centroY = -0.02f,
+                calibrado = true
+            )
+        )
+
+        val actualizada = preferencias.flujoConfiguracionOcular.first()
+        assertTrue(actualizada.activo)
+        assertEquals(ConstantesOculares.TIEMPO_FIJACION_MAXIMO_MS, actualizada.tiempoFijacionMs)
+        assertFalse(actualizada.pausaAutomaticaMirada)
+        assertFalse(actualizada.dobleConfirmacionDelicada)
+        assertEquals(1.4f, actualizada.sensibilidad, 0.01f)
+        assertTrue(actualizada.calibracion.calibrado)
+        assertTrue(preferencias.flujoTutorialOcularVisto.first())
+
+        preferencias.guardarTiempoFijacionOcular(200) // debe acotarse a 600 ms
+        assertEquals(
+            ConstantesOculares.TIEMPO_FIJACION_MINIMO_MS,
+            preferencias.flujoConfiguracionOcular.first().tiempoFijacionMs
+        )
+
+        preferencias.restablecerCalibracionOcular()
+        assertFalse(preferencias.flujoConfiguracionOcular.first().calibracion.calibrado)
     }
 }

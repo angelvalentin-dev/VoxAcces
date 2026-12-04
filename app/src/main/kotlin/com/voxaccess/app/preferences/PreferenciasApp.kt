@@ -9,6 +9,9 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.voxaccess.app.eyetracking.CalibracionOcular
+import com.voxaccess.app.eyetracking.ConfiguracionSeguimientoOcular
+import com.voxaccess.app.eyetracking.ConstantesOculares
 import com.voxaccess.app.ui.theme.ESCALA_TEXTO_MINIMA
 import com.voxaccess.app.ui.theme.normalizarEscalaTexto
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +43,21 @@ class PreferenciasApp internal constructor(private val almacen: DataStore<Prefer
         val CLAVE_BIENVENIDA_VISTA = booleanPreferencesKey("bienvenida_vista")
         val CLAVE_ULTIMO_ARTICULO_POSICION_ID = stringPreferencesKey("ultimo_articulo_posicion_id")
         val CLAVE_INDICE_ORACION_GUARDADO = intPreferencesKey("indice_oracion_guardado")
+
+        // Preferencias de seguimiento ocular local
+        val CLAVE_OCULAR_ACTIVO = booleanPreferencesKey("seguimiento_ocular_activo")
+        val CLAVE_OCULAR_TIEMPO_FIJACION = intPreferencesKey("seguimiento_ocular_tiempo_fijacion_ms")
+        val CLAVE_OCULAR_PAUSA_MIRADA = booleanPreferencesKey("seguimiento_ocular_pausa_mirada")
+        val CLAVE_OCULAR_DOBLE_CONFIRMACION = booleanPreferencesKey("seguimiento_ocular_doble_confirmacion")
+        val CLAVE_OCULAR_SENSIBILIDAD = floatPreferencesKey("seguimiento_ocular_sensibilidad")
+        val CLAVE_OCULAR_TUTORIAL_VISTO = booleanPreferencesKey("seguimiento_ocular_tutorial_visto")
+        val CLAVE_OCULAR_CALIBRADO = booleanPreferencesKey("seguimiento_ocular_calibrado")
+        val CLAVE_OCULAR_CAL_MIN_X = floatPreferencesKey("seguimiento_ocular_cal_min_x")
+        val CLAVE_OCULAR_CAL_MAX_X = floatPreferencesKey("seguimiento_ocular_cal_max_x")
+        val CLAVE_OCULAR_CAL_MIN_Y = floatPreferencesKey("seguimiento_ocular_cal_min_y")
+        val CLAVE_OCULAR_CAL_MAX_Y = floatPreferencesKey("seguimiento_ocular_cal_max_y")
+        val CLAVE_OCULAR_CAL_CENTRO_X = floatPreferencesKey("seguimiento_ocular_cal_centro_x")
+        val CLAVE_OCULAR_CAL_CENTRO_Y = floatPreferencesKey("seguimiento_ocular_cal_centro_y")
     }
 
     val flujoVelocidadInicial: Flow<Float> = almacen.data.map { preferencias ->
@@ -80,6 +98,39 @@ class PreferenciasApp internal constructor(private val almacen: DataStore<Prefer
         PosicionLecturaGuardada(
             articuloId = preferencias[CLAVE_ULTIMO_ARTICULO_POSICION_ID] ?: "",
             indiceOracion = (preferencias[CLAVE_INDICE_ORACION_GUARDADO] ?: 0).coerceAtLeast(0)
+        )
+    }
+
+    val flujoTutorialOcularVisto: Flow<Boolean> = almacen.data.map { preferencias ->
+        preferencias[CLAVE_OCULAR_TUTORIAL_VISTO] ?: false
+    }
+
+    val flujoConfiguracionOcular: Flow<ConfiguracionSeguimientoOcular> = almacen.data.map { p ->
+        val calibrado = p[CLAVE_OCULAR_CALIBRADO] ?: false
+        val calibracion = if (calibrado) {
+            CalibracionOcular(
+                minX = p[CLAVE_OCULAR_CAL_MIN_X] ?: CalibracionOcular.POR_DEFECTO.minX,
+                maxX = p[CLAVE_OCULAR_CAL_MAX_X] ?: CalibracionOcular.POR_DEFECTO.maxX,
+                minY = p[CLAVE_OCULAR_CAL_MIN_Y] ?: CalibracionOcular.POR_DEFECTO.minY,
+                maxY = p[CLAVE_OCULAR_CAL_MAX_Y] ?: CalibracionOcular.POR_DEFECTO.maxY,
+                centroX = p[CLAVE_OCULAR_CAL_CENTRO_X] ?: 0f,
+                centroY = p[CLAVE_OCULAR_CAL_CENTRO_Y] ?: 0f,
+                calibrado = true
+            )
+        } else {
+            CalibracionOcular.POR_DEFECTO
+        }
+        ConfiguracionSeguimientoOcular(
+            activo = p[CLAVE_OCULAR_ACTIVO] ?: false,
+            tiempoFijacionMs = ConstantesOculares.normalizarTiempoFijacion(
+                p[CLAVE_OCULAR_TIEMPO_FIJACION] ?: ConstantesOculares.TIEMPO_FIJACION_DEFECTO_MS
+            ),
+            pausaAutomaticaMirada = p[CLAVE_OCULAR_PAUSA_MIRADA] ?: true,
+            dobleConfirmacionDelicada = p[CLAVE_OCULAR_DOBLE_CONFIRMACION] ?: true,
+            sensibilidad = ConstantesOculares.normalizarSensibilidad(
+                p[CLAVE_OCULAR_SENSIBILIDAD] ?: ConstantesOculares.SENSIBILIDAD_DEFECTO
+            ),
+            calibracion = calibracion
         )
     }
 
@@ -140,6 +191,66 @@ class PreferenciasApp internal constructor(private val almacen: DataStore<Prefer
         almacen.edit { preferencias ->
             preferencias.remove(CLAVE_ULTIMO_ARTICULO_POSICION_ID)
             preferencias.remove(CLAVE_INDICE_ORACION_GUARDADO)
+        }
+    }
+
+    suspend fun guardarSeguimientoOcularActivo(activo: Boolean) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_ACTIVO] = activo
+        }
+    }
+
+    suspend fun guardarTiempoFijacionOcular(ms: Int) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_TIEMPO_FIJACION] = ConstantesOculares.normalizarTiempoFijacion(ms)
+        }
+    }
+
+    suspend fun guardarPausaAutomaticaMirada(activa: Boolean) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_PAUSA_MIRADA] = activa
+        }
+    }
+
+    suspend fun guardarDobleConfirmacionOcular(activa: Boolean) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_DOBLE_CONFIRMACION] = activa
+        }
+    }
+
+    suspend fun guardarSensibilidadOcular(sensibilidad: Float) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_SENSIBILIDAD] = ConstantesOculares.normalizarSensibilidad(sensibilidad)
+        }
+    }
+
+    suspend fun guardarTutorialOcularVisto(visto: Boolean) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_TUTORIAL_VISTO] = visto
+        }
+    }
+
+    suspend fun guardarCalibracionOcular(calibracion: CalibracionOcular) {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_CALIBRADO] = calibracion.calibrado
+            preferencias[CLAVE_OCULAR_CAL_MIN_X] = calibracion.minX
+            preferencias[CLAVE_OCULAR_CAL_MAX_X] = calibracion.maxX
+            preferencias[CLAVE_OCULAR_CAL_MIN_Y] = calibracion.minY
+            preferencias[CLAVE_OCULAR_CAL_MAX_Y] = calibracion.maxY
+            preferencias[CLAVE_OCULAR_CAL_CENTRO_X] = calibracion.centroX
+            preferencias[CLAVE_OCULAR_CAL_CENTRO_Y] = calibracion.centroY
+        }
+    }
+
+    suspend fun restablecerCalibracionOcular() {
+        almacen.edit { preferencias ->
+            preferencias[CLAVE_OCULAR_CALIBRADO] = false
+            preferencias.remove(CLAVE_OCULAR_CAL_MIN_X)
+            preferencias.remove(CLAVE_OCULAR_CAL_MAX_X)
+            preferencias.remove(CLAVE_OCULAR_CAL_MIN_Y)
+            preferencias.remove(CLAVE_OCULAR_CAL_MAX_Y)
+            preferencias.remove(CLAVE_OCULAR_CAL_CENTRO_X)
+            preferencias.remove(CLAVE_OCULAR_CAL_CENTRO_Y)
         }
     }
 }
