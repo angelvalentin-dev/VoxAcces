@@ -17,9 +17,9 @@ import com.voxaccess.app.R
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
-// Encabezado principal con el logotipo de la aplicación
+// Dibuja el encabezado superior con logotipo y nombre de la sección actual
 @Composable
-fun VoxHeader(
+fun EncabezadoVox(
     subtitulo: String,
     modificador: Modifier = Modifier
 ) {

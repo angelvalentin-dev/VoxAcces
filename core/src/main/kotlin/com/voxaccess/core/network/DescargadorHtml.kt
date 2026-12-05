@@ -16,14 +16,17 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
+// Resultado sellado de una operación de descarga HTML
 sealed class ResultadoDescarga {
+    // Representa una descarga HTML completada con éxito
     data class Exito(
         val urlFinal: String,
         val html: String,
         val tiempoMs: Long,
-        val contentType: String?
+        val tipoContenido: String?
     ) : ResultadoDescarga()
 
+    // Representa un fallo de descarga con mensaje accesible para el usuario
     data class Error(
         val codigoHttp: Int? = null,
         val mensajeAccesible: String,
@@ -32,31 +35,36 @@ sealed class ResultadoDescarga {
     ) : ResultadoDescarga()
 }
 
-class RedireccionBloqueadaException(mensaje: String) : IOException(mensaje)
-class RobotsBloqueadoException(mensaje: String) : IOException(mensaje)
-class LimiteTamanoExcedidoException(mensaje: String) : IOException(mensaje)
+// Excepción lanzada cuando una redirección apunta a un destino bloqueado
+class ExcepcionRedireccionBloqueada(mensaje: String) : IOException(mensaje)
 
-/**
- * Interceptor de OkHttp que inspecciona cada salto en redirecciones 301, 302, 307 y 308,
- * valida que el destino sea seguro (bloqueando IPv4 privadas e IPv6 locales) y
- * vuelve a comprobar robots.txt cuando cambia de dominio.
- */
+// Excepción lanzada cuando un dominio restringe el acceso en robots.txt
+class ExcepcionRobotsBloqueado(mensaje: String) : IOException(mensaje)
+
+// Excepción lanzada cuando el cuerpo descargado supera el tamaño permitido
+class ExcepcionLimiteTamanoExcedido(mensaje: String) : IOException(mensaje)
+
+// Valida cada salto de redirección HTTP y reevalúa robots.txt al cambiar dominio
 class InterceptorRedireccionesSeguras(
     private val validadorSalto: (String) -> ResultadoValidacionUrl = {
         ValidadorUrl.validarUrlRedireccion(it, exigirHttps = true)
     },
     private val verificadorRobotsEnSalto: ((String) -> Boolean)? = null,
-    private val maxSaltos: Int = MAX_REDIRECCIONES
+    private val maximoSaltos: Int = MAXIMO_REDIRECCIONES
 ) : Interceptor {
 
     companion object {
-        const val MAX_REDIRECCIONES = 5
+        // Límite máximo de saltos consecutivos permitidos en una redirección
+        const val MAXIMO_REDIRECCIONES = 5
+
+        // Códigos HTTP de redirección inspeccionados por el interceptor
         private val CODIGOS_REDIRECCION = setOf(301, 302, 307, 308)
     }
 
-    override fun intercept(chain: Interceptor.Chain): Response {
-        var solicitudActual = chain.request()
-        var respuesta = chain.proceed(solicitudActual)
+    // Intercepta solicitudes HTTP siguiendo únicamente redirecciones seguras y permitidas
+    override fun intercept(cadena: Interceptor.Chain): Response {
+        var solicitudActual = cadena.request()
+        var respuesta = cadena.proceed(solicitudActual)
         var saltos = 0
 
         while (respuesta.code in CODIGOS_REDIRECCION) {
@@ -66,19 +74,19 @@ class InterceptorRedireccionesSeguras(
             }
 
             saltos++
-            if (saltos > maxSaltos) {
+            if (saltos > maximoSaltos) {
                 respuesta.close()
-                throw RedireccionBloqueadaException(
-                    "Se excedió el máximo de redirecciones permitidas ($maxSaltos)."
+                throw ExcepcionRedireccionBloqueada(
+                    "Se excedió el máximo de redirecciones permitidas ($maximoSaltos)."
                 )
             }
 
             val urlDestino = try {
-                val baseUri = solicitudActual.url.toUri()
-                baseUri.resolve(destinoCrudo).toString()
-            } catch (e: Exception) {
+                val uriBase = solicitudActual.url.toUri()
+                uriBase.resolve(destinoCrudo).toString()
+            } catch (_: Exception) {
                 respuesta.close()
-                throw RedireccionBloqueadaException(
+                throw ExcepcionRedireccionBloqueada(
                     "La redirección apunta a una dirección malformada."
                 )
             }
@@ -86,21 +94,21 @@ class InterceptorRedireccionesSeguras(
             when (val validacion = validadorSalto(urlDestino)) {
                 is ResultadoValidacionUrl.Invalida -> {
                     respuesta.close()
-                    throw RedireccionBloqueadaException(validacion.motivo)
+                    throw ExcepcionRedireccionBloqueada(validacion.motivo)
                 }
                 is ResultadoValidacionUrl.Valida -> {
-                    val hostAnterior = solicitudActual.url.host
+                    val servidorAnterior = solicitudActual.url.host
                     val uriDestino = URI(validacion.urlNormalizada)
-                    val hostNuevo = uriDestino.host ?: ""
+                    val servidorNuevo = uriDestino.host ?: ""
 
-                    // Si la redirección cambia de dominio, re-evaluar robots.txt del nuevo host
-                    if (!hostNuevo.equals(hostAnterior, ignoreCase = true) &&
+                    // Comprueba robots.txt cuando la redirección cambia de dominio
+                    if (!servidorNuevo.equals(servidorAnterior, ignoreCase = true) &&
                         verificadorRobotsEnSalto != null &&
                         !verificadorRobotsEnSalto.invoke(validacion.urlNormalizada)
                     ) {
                         respuesta.close()
-                        throw RobotsBloqueadoException(
-                            "El dominio de destino ($hostNuevo) no permite la lectura automática según su archivo robots.txt."
+                        throw ExcepcionRobotsBloqueado(
+                            "El dominio de destino ($servidorNuevo) no permite la lectura automática según su archivo robots.txt."
                         )
                     }
 
@@ -108,7 +116,7 @@ class InterceptorRedireccionesSeguras(
                     solicitudActual = solicitudActual.newBuilder()
                         .url(validacion.urlNormalizada)
                         .build()
-                    respuesta = chain.proceed(solicitudActual)
+                    respuesta = cadena.proceed(solicitudActual)
                 }
             }
         }
@@ -117,27 +125,39 @@ class InterceptorRedireccionesSeguras(
     }
 }
 
+// Descarga páginas HTML validando robots.txt, redirecciones seguras y límite de tamaño
 class DescargadorHtml(
-    clientBase: OkHttpClient? = null,
+    clienteBase: OkHttpClient? = null,
     private val verificarRobots: Boolean = true,
     private val validadorSaltoRedireccion: (String) -> ResultadoValidacionUrl = {
         ValidadorUrl.validarUrlRedireccion(it, exigirHttps = true)
     },
-    private val maxBytesHtml: Long = MAX_BYTES_HTML
+    private val maximoBytesHtml: Long = MAXIMO_BYTES_HTML
 ) {
 
     companion object {
-        const val USER_AGENT_ACADEMICO =
+        // Identificador del agente de usuario enviado en las peticiones HTTP
+        const val AGENTE_USUARIO_ACADEMICO =
             "VoxAccess/1.0 (corpus de pruebas academico; Universidad Politecnica de Penjamo)"
-        const val TIMEOUT_TOTAL_SEGUNDOS = 25L
-        const val MAX_BYTES_HTML = 5L * 1024L * 1024L // 5 MB
-        private const val MAX_BYTES_ROBOTS = 512L * 1024L // 512 KB
+
+        // Tiempo límite total permitido para completar una descarga
+        const val TIEMPO_LIMITE_TOTAL_SEGUNDOS = 25L
+
+        // Tamaño máximo permitido para el cuerpo HTML descargado
+        const val MAXIMO_BYTES_HTML = 5L * 1024L * 1024L
+
+        // Tamaño máximo permitido al leer un archivo robots.txt
+        private const val MAXIMO_BYTES_ROBOTS = 512L * 1024L
     }
 
+    // Memoria caché de archivos robots.txt agrupada por servidor
     private val cacheRobots = ConcurrentHashMap<String, RobotsTxt>()
+
+    // Referencia atómica a la petición activa para permitir su cancelación
     private val llamadaActiva = AtomicReference<Call?>(null)
 
-    private val clientRobots: OkHttpClient = (clientBase?.newBuilder() ?: OkHttpClient.Builder())
+    // Cliente HTTP dedicado a consultar archivos robots.txt sin redirecciones automáticas
+    private val clienteRobots: OkHttpClient = (clienteBase?.newBuilder() ?: OkHttpClient.Builder())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .callTimeout(15, TimeUnit.SECONDS)
@@ -145,10 +165,11 @@ class DescargadorHtml(
         .followSslRedirects(false)
         .build()
 
-    private val client: OkHttpClient = (clientBase?.newBuilder() ?: OkHttpClient.Builder())
+    // Cliente HTTP principal con verificación de redirecciones y límite de espera
+    private val clienteHttp: OkHttpClient = (clienteBase?.newBuilder() ?: OkHttpClient.Builder())
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(TIMEOUT_TOTAL_SEGUNDOS, TimeUnit.SECONDS)
+        .callTimeout(TIEMPO_LIMITE_TOTAL_SEGUNDOS, TimeUnit.SECONDS)
         .followRedirects(false)
         .followSslRedirects(false)
         .addInterceptor(
@@ -163,24 +184,23 @@ class DescargadorHtml(
         )
         .build()
 
-    /**
-     * Cancela la descarga HTTP en curso, si existe.
-     */
+    // Cancela de inmediato la descarga HTTP en curso si existe
     fun cancelarDescargaActual() {
         llamadaActiva.getAndSet(null)?.cancel()
     }
 
+    // Ejecuta la descarga del documento HTML aplicando todas las reglas de seguridad
     fun descargar(url: String): ResultadoDescarga {
         val uri = try {
             URI(url)
-        } catch (e: Exception) {
+        } catch (excepcion: Exception) {
             return ResultadoDescarga.Error(
                 mensajeAccesible = "La dirección web es inválida.",
-                excepcion = e
+                excepcion = excepcion
             )
         }
 
-        // Verificar robots.txt antes de descargar
+        // Verifica permisos de robots.txt antes de descargar el documento
         if (verificarRobots && !verificarPermisoRobots(url, uri)) {
             return ResultadoDescarga.Error(
                 codigoHttp = 403,
@@ -189,74 +209,76 @@ class DescargadorHtml(
         }
 
         val inicio = System.currentTimeMillis()
-        val request = Request.Builder()
+        val solicitud = Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT_ACADEMICO)
+            .header("User-Agent", AGENTE_USUARIO_ACADEMICO)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .header("Accept-Language", "es-MX,es;q=0.9,en-US;q=0.8,en;q=0.7")
             .build()
 
-        val call = client.newCall(request)
-        llamadaActiva.set(call)
+        val llamada = clienteHttp.newCall(solicitud)
+        llamadaActiva.set(llamada)
 
+        // Ejecuta la llamada HTTP y traduce fallos a mensajes accesibles
         return try {
-            call.execute().use { response ->
-                procesarRespuesta(response, inicio)
+            llamada.execute().use { respuesta ->
+                procesarRespuesta(respuesta, inicio)
             }
-        } catch (e: RedireccionBloqueadaException) {
+        } catch (excepcion: ExcepcionRedireccionBloqueada) {
             ResultadoDescarga.Error(
                 codigoHttp = 403,
-                mensajeAccesible = e.message ?: "Se bloqueó una redirección hacia una dirección no permitida.",
-                excepcion = e
+                mensajeAccesible = excepcion.message ?: "Se bloqueó una redirección hacia una dirección no permitida.",
+                excepcion = excepcion
             )
-        } catch (e: RobotsBloqueadoException) {
+        } catch (excepcion: ExcepcionRobotsBloqueado) {
             ResultadoDescarga.Error(
                 codigoHttp = 403,
-                mensajeAccesible = e.message ?: "El dominio destino restringe la lectura automática en su archivo robots.txt.",
-                excepcion = e
+                mensajeAccesible = excepcion.message ?: "El dominio destino restringe la lectura automática en su archivo robots.txt.",
+                excepcion = excepcion
             )
-        } catch (e: LimiteTamanoExcedidoException) {
+        } catch (excepcion: ExcepcionLimiteTamanoExcedido) {
             ResultadoDescarga.Error(
                 codigoHttp = 413,
-                mensajeAccesible = e.message ?: "La página supera el límite máximo de 5 MB permitido.",
-                excepcion = e
+                mensajeAccesible = excepcion.message ?: "La página supera el límite máximo de 5 MB permitido.",
+                excepcion = excepcion
             )
-        } catch (e: SocketTimeoutException) {
+        } catch (excepcion: SocketTimeoutException) {
             ResultadoDescarga.Error(
                 mensajeAccesible = "La descarga tardó más de 25 segundos y se detuvo. Intenta de nuevo o pega el texto directo.",
-                excepcion = e
+                excepcion = excepcion
             )
-        } catch (e: IOException) {
-            if (call.isCanceled()) {
+        } catch (excepcion: IOException) {
+            if (llamada.isCanceled()) {
                 ResultadoDescarga.Error(
                     mensajeAccesible = "Descarga cancelada por el usuario.",
-                    excepcion = e,
+                    excepcion = excepcion,
                     esCancelada = true
                 )
             } else {
                 ResultadoDescarga.Error(
                     mensajeAccesible = "No hay conexión a internet o el servidor no respondió. Verifica tu red e inténtalo de nuevo.",
-                    excepcion = e
+                    excepcion = excepcion
                 )
             }
-        } catch (e: Exception) {
+        } catch (excepcion: Exception) {
             ResultadoDescarga.Error(
-                mensajeAccesible = "Ocurrió un error inesperado al descargar el artículo: ${e.message}",
-                excepcion = e
+                mensajeAccesible = "Ocurrió un error inesperado al descargar el artículo: ${excepcion.message}",
+                excepcion = excepcion
             )
         } finally {
-            llamadaActiva.compareAndSet(call, null)
+            llamadaActiva.compareAndSet(llamada, null)
         }
     }
 
+    // Evalúa si la ruta indicada está permitida por el archivo robots.txt del servidor
     private fun verificarPermisoRobots(url: String, uriPrecalculada: URI? = null): Boolean {
         val uri = uriPrecalculada ?: try {
             URI(url)
         } catch (_: Exception) {
             return false
         }
-        val claveHost = "${uri.scheme?.lowercase() ?: "https"}://${uri.host?.lowercase() ?: ""}:${uri.port}"
-        val robots = cacheRobots.getOrPut(claveHost) {
+        val claveServidor = "${uri.scheme?.lowercase() ?: "https"}://${uri.host?.lowercase() ?: ""}:${uri.port}"
+        val robots = cacheRobots.getOrPut(claveServidor) {
             descargarRobotsTxt(url)
         }
         val ruta = (uri.rawPath?.ifEmpty { "/" } ?: "/") +
@@ -264,11 +286,12 @@ class DescargadorHtml(
         return robots.esRutaPermitida(ruta, "VoxAccess")
     }
 
-    private fun procesarRespuesta(response: Response, inicioMs: Long): ResultadoDescarga {
-        val codigo = response.code
+    // Valida el código HTTP, el tamaño del cuerpo y posibles bloqueos automáticos
+    private fun procesarRespuesta(respuesta: Response, inicioMs: Long): ResultadoDescarga {
+        val codigo = respuesta.code
         val tiempoTotal = System.currentTimeMillis() - inicioMs
 
-        if (!response.isSuccessful) {
+        if (!respuesta.isSuccessful) {
             val mensaje = when (codigo) {
                 401, 403 -> "El sitio web restringe la descarga automática de este artículo (código $codigo). Puede requerir suscripción o verificación."
                 404 -> "La página solicitada no existe o fue retirada (error 404)."
@@ -278,24 +301,24 @@ class DescargadorHtml(
             return ResultadoDescarga.Error(codigoHttp = codigo, mensajeAccesible = mensaje)
         }
 
-        val body = response.body
+        val cuerpo = respuesta.body
             ?: return ResultadoDescarga.Error(
                 codigoHttp = codigo,
                 mensajeAccesible = "La página web descargada está vacía."
             )
 
-        val contentLength = body.contentLength()
-        if (contentLength > maxBytesHtml) {
+        val longitudContenido = cuerpo.contentLength()
+        if (longitudContenido > maximoBytesHtml) {
             return ResultadoDescarga.Error(
                 codigoHttp = 413,
                 mensajeAccesible = "La página web supera el límite máximo permitido de 5 MB."
             )
         }
 
-        val html = leerCuerpoConLimite(body.byteStream(), maxBytesHtml)
-        val urlFinal = response.request.url.toString()
+        val html = leerCuerpoConLimite(cuerpo.byteStream(), maximoBytesHtml)
+        val urlFinal = respuesta.request.url.toString()
 
-        // Detectar verificación anti-bot de Cloudflare
+        // Detecta páginas de desafío automático de Cloudflare
         if (html.contains("<title>Just a moment...</title>", ignoreCase = true) ||
             html.contains("Attention Required! | Cloudflare", ignoreCase = true)
         ) {
@@ -309,50 +332,52 @@ class DescargadorHtml(
             urlFinal = urlFinal,
             html = html,
             tiempoMs = tiempoTotal,
-            contentType = response.header("Content-Type")
+            tipoContenido = respuesta.header("Content-Type")
         )
     }
 
-    private fun leerCuerpoConLimite(stream: java.io.InputStream, limiteBytes: Long): String {
-        val buffer = ByteArray(8192)
+    // Lee el flujo de entrada deteniéndose si supera el límite de bytes
+    private fun leerCuerpoConLimite(flujo: java.io.InputStream, limiteBytes: Long): String {
+        val bloqueLectura = ByteArray(8192)
         val salida = ByteArrayOutputStream()
         var totalLeido = 0L
 
-        stream.use { entrada ->
+        flujo.use { entrada ->
             while (true) {
-                val leidos = entrada.read(buffer)
+                val leidos = entrada.read(bloqueLectura)
                 if (leidos == -1) break
                 totalLeido += leidos
                 if (totalLeido > limiteBytes) {
-                    throw LimiteTamanoExcedidoException(
+                    throw ExcepcionLimiteTamanoExcedido(
                         "La página web supera el límite máximo permitido de 5 MB."
                     )
                 }
-                salida.write(buffer, 0, leidos)
+                salida.write(bloqueLectura, 0, leidos)
             }
         }
 
         return salida.toString(Charsets.UTF_8.name())
     }
 
+    // Descarga y analiza el archivo robots.txt del servidor correspondiente
     private fun descargarRobotsTxt(urlArticulo: String): RobotsTxt {
         return try {
             val urlRobots = RobotsTxt.obtenerUrlRobots(urlArticulo)
-            val req = Request.Builder()
+            val solicitud = Request.Builder()
                 .url(urlRobots)
-                .header("User-Agent", USER_AGENT_ACADEMICO)
+                .header("User-Agent", AGENTE_USUARIO_ACADEMICO)
                 .build()
 
-            clientRobots.newCall(req).execute().use { res ->
+            clienteRobots.newCall(solicitud).execute().use { respuesta ->
                 when {
-                    res.isSuccessful && res.body != null -> {
-                        val texto = leerCuerpoConLimite(res.body!!.byteStream(), MAX_BYTES_ROBOTS)
-                        RobotsTxt.parsear(texto)
+                    respuesta.isSuccessful && respuesta.body != null -> {
+                        val texto = leerCuerpoConLimite(respuesta.body!!.byteStream(), MAXIMO_BYTES_ROBOTS)
+                        RobotsTxt.analizar(texto)
                     }
-                    // RFC 9309: 404 (y 4xx) implica permitir acceso por ausencia de restricciones
-                    res.code in 400..499 -> RobotsTxt.PERMITIR_TODO
-                    // 5xx: falla temporal del servidor; se maneja sin bloquear ni lanzar excepción
-                    res.code in 500..599 -> RobotsTxt.PERMITIR_TODO
+                    // Permite acceso cuando el archivo no existe o hay error cliente
+                    respuesta.code in 400..499 -> RobotsTxt.PERMITIR_TODO
+                    // Permite acceso temporal si el servidor falla al entregar robots.txt
+                    respuesta.code in 500..599 -> RobotsTxt.PERMITIR_TODO
                     else -> RobotsTxt.PERMITIR_TODO
                 }
             }

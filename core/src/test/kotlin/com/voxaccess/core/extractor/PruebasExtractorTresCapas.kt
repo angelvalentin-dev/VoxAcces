@@ -4,12 +4,15 @@ import com.voxaccess.core.model.FuenteExtraccion
 import org.junit.Assert.*
 import org.junit.Test
 
-class ExtractorTresCapasTest {
+// Pruebas unitarias para la extracción de artículos en tres capas
+class PruebasExtractorTresCapas {
 
+    // Instancia bajo prueba del extractor de tres capas
     private val extractor = ExtractorTresCapas()
 
+    // Verifica la extracción prioritaria desde metadatos estructurados JSON-LD
     @Test
-    fun testExtraccionCapa1JsonLd_CP06() {
+    fun pruebaExtraccionCapa1JsonLd_CP06() {
         val cuerpoEsperado = "La inteligencia artificial está transformando el acceso a la información para personas con discapacidad visual en todo el mundo. Nuevos modelos locales permiten procesar y sintetizar voz en dispositivos móviles sin necesidad de transmitir datos a servidores externos, garantizando la privacidad de los usuarios y una respuesta inmediata."
         val html = """
             <!DOCTYPE html>
@@ -44,8 +47,9 @@ class ExtractorTresCapasTest {
         assertTrue(articulo.oraciones.isNotEmpty())
     }
 
+    // Verifica la limpieza de ruido y conservación de citas en Readability
     @Test
-    fun testExtraccionCapa2Readability_CP07() {
+    fun pruebaExtraccionCapa2Readability_CP07() {
         val html = """
             <!DOCTYPE html>
             <html lang="es">
@@ -79,8 +83,9 @@ class ExtractorTresCapasTest {
         assertFalse(articulo.textoCompleto.contains("Menú de navegación"))
     }
 
+    // Verifica la construcción de un artículo a partir de texto directo
     @Test
-    fun testExtraccionDesdeTextoDirecto() {
+    fun pruebaExtraccionDesdeTextoDirecto() {
         val texto = """
             La accesibilidad web permite que todas las personas puedan consultar información en igualdad de condiciones.
 
@@ -95,8 +100,9 @@ class ExtractorTresCapasTest {
         assertTrue(articulo.totalPalabras > 20)
     }
 
-    @Test(expected = ExtraccionFallidaException::class)
-    fun testDeteccionPaginaVacia_CP20() {
+    // Verifica el rechazo de páginas sin contenido suficiente para leer
+    @Test(expected = ExcepcionExtraccionFallida::class)
+    fun pruebaDeteccionPaginaVacia_CP20() {
         val html = """
             <html><body><div>Sólo tres palabras</div></body></html>
         """.trimIndent()

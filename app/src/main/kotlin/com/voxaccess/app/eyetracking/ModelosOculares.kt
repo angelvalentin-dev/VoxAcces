@@ -2,40 +2,41 @@ package com.voxaccess.app.eyetracking
 
 import kotlin.math.roundToInt
 
-/**
- * Límites y valores predeterminados del seguimiento ocular según el diseño ergonómico de VoxAccess
- * (fijación de 600 ms a 800 ms, prevención del Toque de Midas y procesamiento 100% local).
- */
+// Define los límites y valores ergonómicos del seguimiento ocular local
 object ConstantesOculares {
+    // Rango y pasos permitidos para el tiempo de fijación ocular
     const val TIEMPO_FIJACION_MINIMO_MS = 600
     const val TIEMPO_FIJACION_MAXIMO_MS = 800
     const val TIEMPO_FIJACION_DEFECTO_MS = 700
     const val PASO_TIEMPO_FIJACION_MS = 50
 
+    // Rango y pasos permitidos para la sensibilidad del puntero ocular
     const val SENSIBILIDAD_MINIMA = 0.6f
     const val SENSIBILIDAD_MAXIMA = 1.6f
     const val SENSIBILIDAD_DEFECTO = 1.0f
     const val PASO_SENSIBILIDAD = 0.2f
 
-    // Parpadeo largo intencional para doble confirmación (evita confundirse con parpadeo reflejo < 300 ms)
+    // Tiempos que distinguen el parpadeo largo intencional del parpadeo reflejo
     const val DURACION_PARPADEO_LARGO_MS = 500L
     const val INICIO_PROGRESO_PARPADEO_MS = 160L
     const val REFRACTARIO_PARPADEO_MS = 950L
 
-    // Umbrales de detección de atención (pausa automática al apartar la vista)
+    // Umbrales de espera para pausar y reanudar lectura según atención visual
     const val RETRASO_PAUSA_SIN_MIRADA_MS = 900L
     const val RETRASO_REANUDACION_MIRADA_MS = 350L
 
-    // Tiempo máximo de espera antes de cancelar una doble confirmación pendiente
+    // Tiempo máximo de espera antes de cancelar una doble confirmación
     const val TIEMPO_LIMITE_DOBLE_CONFIRMACION_MS = 12_000L
 
-    fun normalizarTiempoFijacion(ms: Int): Int {
-        val acotado = ms.coerceIn(TIEMPO_FIJACION_MINIMO_MS, TIEMPO_FIJACION_MAXIMO_MS)
+    // Ajusta el tiempo de fijación al rango y pasos válidos
+    fun normalizarTiempoFijacion(milisegundos: Int): Int {
+        val acotado = milisegundos.coerceIn(TIEMPO_FIJACION_MINIMO_MS, TIEMPO_FIJACION_MAXIMO_MS)
         val pasos = ((acotado - TIEMPO_FIJACION_MINIMO_MS).toFloat() / PASO_TIEMPO_FIJACION_MS).roundToInt()
         return (TIEMPO_FIJACION_MINIMO_MS + pasos * PASO_TIEMPO_FIJACION_MS)
             .coerceIn(TIEMPO_FIJACION_MINIMO_MS, TIEMPO_FIJACION_MAXIMO_MS)
     }
 
+    // Ajusta la sensibilidad ocular al rango y pasos válidos
     fun normalizarSensibilidad(valor: Float): Float {
         val acotada = valor.coerceIn(SENSIBILIDAD_MINIMA, SENSIBILIDAD_MAXIMA)
         val pasos = ((acotada - SENSIBILIDAD_MINIMA) / PASO_SENSIBILIDAD).roundToInt()
@@ -44,6 +45,7 @@ object ConstantesOculares {
     }
 }
 
+// Enumera los estados operativos del motor de cámara ocular
 enum class EstadoMotorOcular {
     INACTIVO,
     INICIANDO,
@@ -53,6 +55,7 @@ enum class EstadoMotorOcular {
     ERROR
 }
 
+// Enumera los medios válidos para confirmar una acción delicada
 enum class FuenteConfirmacion {
     PARPADEO_LARGO,
     COMANDO_VOZ,
@@ -60,38 +63,35 @@ enum class FuenteConfirmacion {
     TOQUE_MANUAL
 }
 
-/**
- * Calibración lineal de 5 puntos (centro y 4 esquinas) que mapea el vector crudo de mirada
- * a coordenadas normalizadas [0, 1] × [0, 1] adaptadas a la postura y cámara del usuario.
- */
+// Mapea valores brutos de mirada a coordenadas normalizadas de pantalla
 data class CalibracionOcular(
-    val minX: Float = -0.34f,
-    val maxX: Float = 0.34f,
-    val minY: Float = -0.28f,
-    val maxY: Float = 0.28f,
+    val minimoX: Float = -0.34f,
+    val maximoX: Float = 0.34f,
+    val minimoY: Float = -0.28f,
+    val maximoY: Float = 0.28f,
     val centroX: Float = 0.0f,
     val centroY: Float = 0.0f,
     val calibrado: Boolean = false
 ) {
-    fun mapearX(rawX: Float, sensibilidad: Float): Float {
-        val semiRango = ((maxX - minX) * 0.5f).coerceAtLeast(0.08f)
-        val relativo = ((rawX - centroX) / semiRango) * sensibilidad
+    // Convierte la componente horizontal bruta a coordenada normalizada
+    fun mapearX(valorBrutoX: Float, sensibilidad: Float): Float {
+        val semiRango = ((maximoX - minimoX) * 0.5f).coerceAtLeast(0.08f)
+        val relativo = ((valorBrutoX - centroX) / semiRango) * sensibilidad
         return (0.5f + relativo * 0.5f).coerceIn(0f, 1f)
     }
 
-    fun mapearY(rawY: Float, sensibilidad: Float): Float {
-        val semiRango = ((maxY - minY) * 0.5f).coerceAtLeast(0.08f)
-        val relativo = ((rawY - centroY) / semiRango) * sensibilidad
+    // Convierte la componente vertical bruta a coordenada normalizada
+    fun mapearY(valorBrutoY: Float, sensibilidad: Float): Float {
+        val semiRango = ((maximoY - minimoY) * 0.5f).coerceAtLeast(0.08f)
+        val relativo = ((valorBrutoY - centroY) / semiRango) * sensibilidad
         return (0.5f + relativo * 0.5f).coerceIn(0f, 1f)
     }
 
     companion object {
+        // Calibración inicial usada cuando el usuario aún no ha calibrado
         val POR_DEFECTO = CalibracionOcular()
 
-        /**
-         * Calcula una calibración estable a partir de 5 puntos muestreados:
-         * centro, arriba-izquierda, arriba-derecha, abajo-derecha, abajo-izquierda.
-         */
+        // Calcula los límites de calibración a partir de cinco puntos muestreados
         fun desdeMuestrasCincoPuntos(
             centro: Pair<Float, Float>,
             arribaIzq: Pair<Float, Float>,
@@ -99,40 +99,41 @@ data class CalibracionOcular(
             abajoDer: Pair<Float, Float>,
             abajoIzq: Pair<Float, Float>
         ): CalibracionOcular {
-            val promIzq = (arribaIzq.first + abajoIzq.first) * 0.5f
-            val promDer = (arribaDer.first + abajoDer.first) * 0.5f
-            val promArriba = (arribaIzq.second + arribaDer.second) * 0.5f
-            val promAbajo = (abajoIzq.second + abajoDer.second) * 0.5f
+            val promedioIzquierda = (arribaIzq.first + abajoIzq.first) * 0.5f
+            val promedioDerecha = (arribaDer.first + abajoDer.first) * 0.5f
+            val promedioArriba = (arribaIzq.second + arribaDer.second) * 0.5f
+            val promedioAbajo = (abajoIzq.second + abajoDer.second) * 0.5f
 
-            val minX = minOf(promIzq, promDer)
-            val maxX = maxOf(promIzq, promDer)
-            val minY = minOf(promArriba, promAbajo)
-            val maxY = maxOf(promArriba, promAbajo)
+            val minimoCalculadoX = minOf(promedioIzquierda, promedioDerecha)
+            val maximoCalculadoX = maxOf(promedioIzquierda, promedioDerecha)
+            val minimoCalculadoY = minOf(promedioArriba, promedioAbajo)
+            val maximoCalculadoY = maxOf(promedioArriba, promedioAbajo)
 
-            // Evitar rangos degenerados si el usuario no movió la vista durante la calibración
-            val rangoXValido = (maxX - minX) >= 0.06f
-            val rangoYValido = (maxY - minY) >= 0.05f
+            // Evita rangos degenerados cuando no hubo movimiento visual suficiente
+            val rangoXValido = (maximoCalculadoX - minimoCalculadoX) >= 0.06f
+            val rangoYValido = (maximoCalculadoY - minimoCalculadoY) >= 0.05f
 
-            val cX = centro.first
-            val cY = centro.second
-            val minXFinal = if (rangoXValido) minX else cX - 0.30f
-            val maxXFinal = if (rangoXValido) maxX else cX + 0.30f
-            val minYFinal = if (rangoYValido) minY else cY - 0.25f
-            val maxYFinal = if (rangoYValido) maxY else cY + 0.25f
+            val centroXFinal = centro.first
+            val centroYFinal = centro.second
+            val minimoXFinal = if (rangoXValido) minimoCalculadoX else centroXFinal - 0.30f
+            val maximoXFinal = if (rangoXValido) maximoCalculadoX else centroXFinal + 0.30f
+            val minimoYFinal = if (rangoYValido) minimoCalculadoY else centroYFinal - 0.25f
+            val maximoYFinal = if (rangoYValido) maximoCalculadoY else centroYFinal + 0.25f
 
             return CalibracionOcular(
-                minX = minXFinal,
-                maxX = maxXFinal,
-                minY = minYFinal,
-                maxY = maxYFinal,
-                centroX = cX,
-                centroY = cY,
+                minimoX = minimoXFinal,
+                maximoX = maximoXFinal,
+                minimoY = minimoYFinal,
+                maximoY = maximoYFinal,
+                centroX = centroXFinal,
+                centroY = centroYFinal,
                 calibrado = true
             )
         }
     }
 }
 
+// Agrupa todas las preferencias configurables del seguimiento ocular
 data class ConfiguracionSeguimientoOcular(
     val activo: Boolean = false,
     val tiempoFijacionMs: Int = ConstantesOculares.TIEMPO_FIJACION_DEFECTO_MS,
@@ -142,28 +143,26 @@ data class ConfiguracionSeguimientoOcular(
     val calibracion: CalibracionOcular = CalibracionOcular.POR_DEFECTO
 )
 
-/**
- * Muestra facial agnóstica de plataforma extraída de MediaPipe Face Landmarker.
- * Permite probar matemáticamente toda la estimación sin dependencias de Android.
- */
+// Transporta los datos faciales extraídos de la cámara para estimar mirada
 data class MuestraFacial(
     val marcaTiempoMs: Long,
     val rostroDetectado: Boolean,
-    val irisX: Float = 0f,          // [-1..1] izquierda a derecha dentro de las órbitas
-    val irisY: Float = 0f,          // [-1..1] arriba a abajo dentro de las órbitas
-    val blendMiradaX: Float = 0f,   // [-1..1] eyeLookOut/In combinado
-    val blendMiradaY: Float = 0f,   // [-1..1] eyeLookUp/Down combinado
-    val giroCabezaX: Float = 0f,    // [-1..1] yaw aproximado (positivo = mirar derecha)
-    val giroCabezaY: Float = 0f,    // [-1..1] pitch aproximado (positivo = mirar abajo)
-    val cierreOjoIzquierdo: Float = 0f, // [0..1]
-    val cierreOjoDerecho: Float = 0f    // [0..1]
+    val irisX: Float = 0f,
+    val irisY: Float = 0f,
+    val gestoMiradaX: Float = 0f,
+    val gestoMiradaY: Float = 0f,
+    val giroCabezaX: Float = 0f,
+    val giroCabezaY: Float = 0f,
+    val cierreOjoIzquierdo: Float = 0f,
+    val cierreOjoDerecho: Float = 0f
 )
 
+// Representa la posición estimada de la mirada y señales oculares actuales
 data class EstadoMirada(
     val xNormalizada: Float = 0.5f,
     val yNormalizada: Float = 0.5f,
-    val rawX: Float = 0f,
-    val rawY: Float = 0f,
+    val miradaBrutaX: Float = 0f,
+    val miradaBrutaY: Float = 0f,
     val rostroDetectado: Boolean = false,
     val mirandoPantalla: Boolean = false,
     val ojosCerrados: Boolean = false,
@@ -171,21 +170,29 @@ data class EstadoMirada(
     val parpadeoLargoReciente: Boolean = false
 )
 
-/**
- * Rectángulo en coordenadas absolutas de pantalla (píxeles).
- */
+// Define un rectángulo en coordenadas absolutas de píxeles en pantalla
 data class RectanguloPantalla(
     val izquierda: Float,
     val arriba: Float,
     val derecha: Float,
     val abajo: Float
 ) {
+    // Ancho positivo del rectángulo en píxeles
     val ancho: Float get() = (derecha - izquierda).coerceAtLeast(0f)
+
+    // Alto positivo del rectángulo en píxeles
     val alto: Float get() = (abajo - arriba).coerceAtLeast(0f)
+
+    // Coordenada horizontal central del rectángulo
     val centroX: Float get() = (izquierda + derecha) * 0.5f
+
+    // Coordenada vertical central del rectángulo
     val centroY: Float get() = (arriba + abajo) * 0.5f
+
+    // Indica si el rectángulo tiene área visible válida
     val esValido: Boolean get() = ancho > 1f && alto > 1f
 
+    // Evalúa si un punto cae dentro del rectángulo con margen opcional
     fun contiene(x: Float, y: Float, margenPx: Float = 0f): Boolean {
         if (!esValido) return false
         return x >= izquierda - margenPx &&
@@ -194,26 +201,23 @@ data class RectanguloPantalla(
             y <= abajo + margenPx
     }
 
+    // Calcula la distancia euclidiana mínima desde un punto hasta el borde
     fun distanciaAlBorde(x: Float, y: Float): Float {
-        val dx = when {
+        val diferenciaX = when {
             x < izquierda -> izquierda - x
             x > derecha -> x - derecha
             else -> 0f
         }
-        val dy = when {
+        val diferenciaY = when {
             y < arriba -> arriba - y
             y > abajo -> y - abajo
             else -> 0f
         }
-        return kotlin.math.hypot(dx, dy)
+        return kotlin.math.hypot(diferenciaX, diferenciaY)
     }
 }
 
-/**
- * Elemento interactivo registrado en la capa de seguimiento ocular.
- * Las capas (capa = 0 pantalla principal, 1 modales/hojas, 2 diálogos/tutorial, 3 confirmación)
- * impiden activar controles ocultos detrás de un modal abierto.
- */
+// Modela un control interactivo seleccionable por fijación ocular y capa visual
 data class BlancoOcular(
     val id: String,
     val etiqueta: String,
@@ -227,6 +231,7 @@ data class BlancoOcular(
     val accion: () -> Unit
 )
 
+// Modela una acción delicada en espera de segunda señal de confirmación
 data class ConfirmacionPendienteOcular(
     val idBlanco: String,
     val etiqueta: String,
@@ -237,6 +242,7 @@ data class ConfirmacionPendienteOcular(
     val accion: () -> Unit
 )
 
+// Resume el progreso actual de enfoque, fijación y confirmación ocular
 data class EstadoFijacionOcular(
     val idBlancoEnfocado: String? = null,
     val etiquetaEnfocada: String? = null,

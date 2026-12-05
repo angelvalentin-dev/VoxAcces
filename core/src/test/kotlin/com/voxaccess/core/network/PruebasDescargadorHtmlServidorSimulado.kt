@@ -11,23 +11,28 @@ import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
 
-class DescargadorHtmlMockWebServerTest {
+// Pruebas unitarias del descargador HTML usando un servidor web simulado
+class PruebasDescargadorHtmlServidorSimulado {
 
-    private lateinit var server: MockWebServer
+    // Servidor HTTP local simulado para cada caso de prueba
+    private lateinit var servidor: MockWebServer
 
+    // Inicia el servidor HTTP simulado antes de cada prueba
     @Before
-    fun setUp() {
-        server = MockWebServer()
-        server.start()
+    fun configurar() {
+        servidor = MockWebServer()
+        servidor.start()
     }
 
+    // Detiene el servidor HTTP simulado al terminar cada prueba
     @After
-    fun tearDown() {
-        server.shutdown()
+    fun cerrar() {
+        servidor.shutdown()
     }
 
+    // Comprueba el bloqueo de redirecciones hacia direcciones privadas o locales
     @Test
-    fun testRedirecciones301_302_307_308HaciaIpPrivadaOIpv6LocalSonBloqueadas() {
+    fun pruebaRedireccionesHaciaIpPrivadaOIpv6LocalSonBloqueadas() {
         val destinosBloqueados = listOf(
             301 to "http://127.0.0.1/interno",
             302 to "http://192.168.1.1/router",
@@ -45,13 +50,13 @@ class DescargadorHtmlMockWebServerTest {
         )
 
         for ((codigo, destino) in destinosBloqueados) {
-            server.enqueue(
+            servidor.enqueue(
                 MockResponse()
                     .setResponseCode(codigo)
                     .addHeader("Location", destino)
             )
 
-            val resultado = descargador.descargar(server.url("/inicio").toString())
+            val resultado = descargador.descargar(servidor.url("/inicio").toString())
             assertTrue(
                 "Se esperaba bloqueo para redirección $codigo hacia $destino",
                 resultado is ResultadoDescarga.Error
@@ -61,14 +66,15 @@ class DescargadorHtmlMockWebServerTest {
         }
     }
 
+    // Comprueba que una redirección permitida entregue el HTML final
     @Test
-    fun testRedireccionValidaSigueSaltoYRetornaHtml() {
-        server.enqueue(
+    fun pruebaRedireccionValidaSigueSaltoYRetornaHtml() {
+        servidor.enqueue(
             MockResponse()
                 .setResponseCode(302)
                 .addHeader("Location", "/destino")
         )
-        server.enqueue(
+        servidor.enqueue(
             MockResponse()
                 .setResponseCode(200)
                 .setBody("<html><body><article><p>Contenido final tras redirección.</p></article></body></html>")
@@ -79,21 +85,23 @@ class DescargadorHtmlMockWebServerTest {
             validadorSaltoRedireccion = { url -> ResultadoValidacionUrl.Valida(url) }
         )
 
-        val resultado = descargador.descargar(server.url("/origen").toString())
+        val resultado = descargador.descargar(servidor.url("/origen").toString())
         assertTrue(resultado is ResultadoDescarga.Exito)
         val exito = resultado as ResultadoDescarga.Exito
         assertTrue(exito.urlFinal.endsWith("/destino"))
         assertTrue(exito.html.contains("Contenido final tras redirección"))
     }
 
+    // Comprueba que robots.txt se reevalúe al cambiar de servidor en redirecciones
     @Test
-    fun testRobotsTxtSeReevaluaAlCambiarDeDominioEnRedireccion() {
-        val serverDestino = MockWebServer()
-        serverDestino.start()
+    fun pruebaRobotsTxtSeReevaluaAlCambiarDeDominioEnRedireccion() {
+        val servidorDestino = MockWebServer()
+        servidorDestino.start()
         try {
-            serverDestino.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    return when (request.path) {
+            servidorDestino.dispatcher = object : Dispatcher() {
+                // Responde con restricción robots.txt en el servidor de destino
+                override fun dispatch(solicitud: RecordedRequest): MockResponse {
+                    return when (solicitud.path) {
                         "/robots.txt" -> MockResponse()
                             .setResponseCode(200)
                             .setBody("User-agent: *\nDisallow: /restringido/\n")
@@ -104,14 +112,14 @@ class DescargadorHtmlMockWebServerTest {
                 }
             }
 
-            // En el servidor origen, robots.txt devuelve 404 (permitir todo) y /salto redirige a serverDestino (otro host/puerto)
-            // Para simular cambio de dominio (host distinto), usamos "localhost" vs "127.0.0.1"
-            val urlOrigen = "http://localhost:${server.port}/salto"
-            val urlDestino = "http://127.0.0.1:${serverDestino.port}/restringido/articulo"
+            // Simula un cambio de dominio redirigiendo entre dos servidores distintos
+            val urlOrigen = "http://localhost:${servidor.port}/salto"
+            val urlDestino = "http://127.0.0.1:${servidorDestino.port}/restringido/articulo"
 
-            server.dispatcher = object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    return when (request.path) {
+            servidor.dispatcher = object : Dispatcher() {
+                // Redirige la ruta de salto hacia el servidor restringido
+                override fun dispatch(solicitud: RecordedRequest): MockResponse {
+                    return when (solicitud.path) {
                         "/robots.txt" -> MockResponse().setResponseCode(404)
                         "/salto" -> MockResponse()
                             .setResponseCode(301)
@@ -132,16 +140,18 @@ class DescargadorHtmlMockWebServerTest {
             assertEquals(403, error.codigoHttp)
             assertTrue(error.mensajeAccesible.contains("robots.txt", ignoreCase = true))
         } finally {
-            serverDestino.shutdown()
+            servidorDestino.shutdown()
         }
     }
 
+    // Comprueba que errores 404 y 5xx en robots.txt no impidan descargar
     @Test
-    fun testRobotsTxtCon404Y5xxPermiteDescargaSinFallo() {
-        // Caso 404
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return when (request.path) {
+    fun pruebaRobotsTxtCon404Y5xxPermiteDescargaSinFallo() {
+        // Simula ausencia de archivo robots.txt con código 404
+        servidor.dispatcher = object : Dispatcher() {
+            // Responde 404 para robots.txt y 200 para el artículo
+            override fun dispatch(solicitud: RecordedRequest): MockResponse {
+                return when (solicitud.path) {
                     "/robots.txt" -> MockResponse().setResponseCode(404)
                     "/articulo" -> MockResponse().setResponseCode(200).setBody("<html><body>Hola 404</body></html>")
                     else -> MockResponse().setResponseCode(404)
@@ -149,13 +159,14 @@ class DescargadorHtmlMockWebServerTest {
             }
         }
         val descargador404 = DescargadorHtml(verificarRobots = true)
-        val res404 = descargador404.descargar(server.url("/articulo").toString())
-        assertTrue(res404 is ResultadoDescarga.Exito)
+        val resultado404 = descargador404.descargar(servidor.url("/articulo").toString())
+        assertTrue(resultado404 is ResultadoDescarga.Exito)
 
-        // Caso 503
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest): MockResponse {
-                return when (request.path) {
+        // Simula error temporal del servidor en robots.txt con código 503
+        servidor.dispatcher = object : Dispatcher() {
+            // Responde 503 para robots.txt y 200 para el artículo
+            override fun dispatch(solicitud: RecordedRequest): MockResponse {
+                return when (solicitud.path) {
                     "/robots.txt" -> MockResponse().setResponseCode(503)
                     "/articulo" -> MockResponse().setResponseCode(200).setBody("<html><body>Hola 503</body></html>")
                     else -> MockResponse().setResponseCode(404)
@@ -163,21 +174,22 @@ class DescargadorHtmlMockWebServerTest {
             }
         }
         val descargador5xx = DescargadorHtml(verificarRobots = true)
-        val res5xx = descargador5xx.descargar(server.url("/articulo").toString())
-        assertTrue(res5xx is ResultadoDescarga.Exito)
+        val resultado5xx = descargador5xx.descargar(servidor.url("/articulo").toString())
+        assertTrue(resultado5xx is ResultadoDescarga.Exito)
     }
 
+    // Comprueba el rechazo de documentos que superan el tope de bytes
     @Test
-    fun testLimiteDeTamanoHtmlBloqueaRespuestasMayoresAlTope() {
+    fun pruebaLimiteDeTamanoHtmlBloqueaRespuestasMayoresAlTope() {
         val cuerpoGrande = "a".repeat(2048)
-        server.enqueue(MockResponse().setResponseCode(200).setBody(cuerpoGrande))
+        servidor.enqueue(MockResponse().setResponseCode(200).setBody(cuerpoGrande))
 
         val descargador = DescargadorHtml(
             verificarRobots = false,
-            maxBytesHtml = 1024L
+            maximoBytesHtml = 1024L
         )
 
-        val resultado = descargador.descargar(server.url("/grande").toString())
+        val resultado = descargador.descargar(servidor.url("/grande").toString())
         assertTrue(resultado is ResultadoDescarga.Error)
         val error = resultado as ResultadoDescarga.Error
         assertEquals(413, error.codigoHttp)

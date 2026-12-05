@@ -28,18 +28,18 @@ import com.voxaccess.app.ui.eyetracking.blancoOcular
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
-// Pestañas principales de navegación
-enum class VoxPantalla(val titulo: String, val icono: ImageVector) {
+// Define las pestañas principales de navegación en la aplicación
+enum class PantallaVox(val titulo: String, val icono: ImageVector) {
     ENTRADA("ENTRADA", Icons.Default.Mic),
     REPRODUCTOR("REPRODUCTOR", Icons.Default.PlayArrow),
     AJUSTES("AJUSTES", Icons.Default.Tune)
 }
 
-// Barra de navegación inferior accesible
+// Dibuja la barra inferior accesible compatible con tacto y seguimiento ocular
 @Composable
-fun VoxBottomBar(
-    pantallaActual: VoxPantalla,
-    alSeleccionarPantalla: (VoxPantalla) -> Unit,
+fun BarraInferiorVox(
+    pantallaActual: PantallaVox,
+    alSeleccionarPantalla: (PantallaVox) -> Unit,
     modificador: Modifier = Modifier
 ) {
     val colores = TemaVox.colores
@@ -52,7 +52,7 @@ fun VoxBottomBar(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        VoxPantalla.values().forEach { pantalla ->
+        PantallaVox.values().forEach { pantalla ->
             val seleccionada = pantalla == pantallaActual
             val colorFondo = if (seleccionada) colores.primario else colores.varianteSuperficie
             val colorContenido = if (seleccionada) colores.textoSobreAcento else colores.textoPrincipal

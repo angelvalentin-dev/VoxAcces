@@ -3,10 +3,12 @@ package com.voxaccess.core.compliance
 import org.junit.Assert.*
 import org.junit.Test
 
-class RobotsTxtTest {
+// Pruebas unitarias para el análisis y evaluación de reglas robots.txt
+class PruebasRobotsTxt {
 
+    // Verifica permisos, prohibiciones y excepciones específicas en robots.txt
     @Test
-    fun testReglasAllowYDisallow_CP05() {
+    fun pruebaReglasPermitirYProhibir_CP05() {
         val contenidoRobots = """
             User-agent: *
             Disallow: /privado/
@@ -17,18 +19,18 @@ class RobotsTxtTest {
             Disallow: /no-voxaccess/
         """.trimIndent()
 
-        val robots = RobotsTxt.parsear(contenidoRobots)
+        val robots = RobotsTxt.analizar(contenidoRobots)
 
-        // Ruta permitida
+        // Verifica que una ruta sin restricciones esté permitida
         assertTrue(robots.esRutaPermitida("/articulos/noticia-1"))
 
-        // Ruta prohibida
+        // Verifica que una ruta bajo sección prohibida sea rechazada
         assertFalse(robots.esRutaPermitida("/privado/secreto.html"))
 
-        // Excepción más específica
+        // Verifica que prevalezca una excepción más específica permitida
         assertTrue(robots.esRutaPermitida("/privado/publico.html"))
 
-        // Ruta prohibida para VoxAccess
+        // Verifica que se respete la restricción específica para VoxAccess
         assertFalse(robots.esRutaPermitida("/no-voxaccess/articulo", agente = "VoxAccess"))
     }
 }

@@ -35,46 +35,49 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.voxaccess.app.eyetracking.ConfiguracionSeguimientoOcular
-import com.voxaccess.app.ui.components.VoxBottomBar
-import com.voxaccess.app.ui.components.VoxPantalla
+import com.voxaccess.app.ui.components.BarraInferiorVox
+import com.voxaccess.app.ui.components.PantallaVox
 import com.voxaccess.app.ui.eyetracking.BarraEstadoOcular
-import com.voxaccess.app.ui.eyetracking.CalibracionOcularDialog
 import com.voxaccess.app.ui.eyetracking.CapaCursorOcular
 import com.voxaccess.app.ui.eyetracking.ContextoOcularUI
+import com.voxaccess.app.ui.eyetracking.DialogoCalibracionOcular
 import com.voxaccess.app.ui.eyetracking.DialogoConfirmacionOcular
+import com.voxaccess.app.ui.eyetracking.DialogoTutorialOcular
 import com.voxaccess.app.ui.eyetracking.LocalContextoOcular
-import com.voxaccess.app.ui.eyetracking.TutorialOcularDialog
-import com.voxaccess.app.ui.screens.AjustesScreen
-import com.voxaccess.app.ui.screens.BienvenidaDialog
-import com.voxaccess.app.ui.screens.EntradaScreen
-import com.voxaccess.app.ui.screens.ReproductorScreen
+import com.voxaccess.app.ui.screens.DialogoBienvenida
+import com.voxaccess.app.ui.screens.PantallaAjustes
+import com.voxaccess.app.ui.screens.PantallaEntrada
+import com.voxaccess.app.ui.screens.PantallaReproductor
 import com.voxaccess.app.ui.theme.ESCALA_TEXTO_MINIMA
 import com.voxaccess.app.ui.theme.TemaVox
-import com.voxaccess.app.ui.theme.VoxAccessTheme
-import com.voxaccess.app.ui.viewmodel.MainViewModel
+import com.voxaccess.app.ui.theme.TemaVoxAccess
+import com.voxaccess.app.ui.viewmodel.ModeloVistaPrincipal
 import java.util.Locale
 
-class MainActivity : ComponentActivity() {
+// Actividad principal que aloja la interfaz Compose y los permisos del sistema
+class ActividadPrincipal : ComponentActivity() {
 
-    private val modeloVista: MainViewModel by viewModels()
+    // Modelo de vista que conserva el estado de las pantallas
+    private val modeloVista: ModeloVistaPrincipal by viewModels()
 
+    // Inicializa la interfaz Compose, permisos y flujos de seguimiento ocular
     override fun onCreate(estadoInstanciaGuardado: Bundle?) {
         super.onCreate(estadoInstanciaGuardado)
 
-        // Procesar un enlace compartido al abrir la app
+        // Procesa un enlace compartido cuando se abre desde otra aplicación
         procesarIntencion(intent)
 
         setContent {
             val escalaTexto by modeloVista.escalaTexto.collectAsState(initial = ESCALA_TEXTO_MINIMA)
             val altoContrasteActivo by modeloVista.altoContrasteActivo.collectAsState(initial = false)
 
-            VoxAccessTheme(
+            TemaVoxAccess(
                 altoContraste = altoContrasteActivo,
                 escalaTexto = escalaTexto
             ) {
                 val colores = TemaVox.colores
                 val densidad = LocalDensity.current
-                val cicloVida = this@MainActivity
+                val cicloVida = this@ActividadPrincipal
                 val coordinadorOcular = modeloVista.coordinadorOcular
 
                 val pantallaActual by modeloVista.pantallaActual.collectAsState()
@@ -98,7 +101,7 @@ class MainActivity : ComponentActivity() {
                 val bienvenidaVista by modeloVista.bienvenidaVista.collectAsState(initial = true)
                 val mostrarBienvenidaManual by modeloVista.mostrarBienvenidaManual.collectAsState()
 
-                // Estados del seguimiento ocular
+                // Estados reactivos del seguimiento ocular y sus diálogos
                 val configuracionOcular by modeloVista.configuracionOcular.collectAsState(
                     initial = ConfiguracionSeguimientoOcular()
                 )
@@ -118,7 +121,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(coordinadorOcular.tienePermisoCamara())
                 }
 
-                // Sincronizar dimensiones de pantalla y tolerancia angular (14 dp absorbidos por blancos grandes)
+                // Sincroniza dimensiones físicas de pantalla y margen de tolerancia ocular
                 LaunchedEffect(densidad) {
                     val metricas = Resources.getSystem().displayMetrics
                     val margenPx = with(densidad) { 14.dp.toPx() }
@@ -129,7 +132,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
-                // Permiso de cámara frontal para el seguimiento ocular local
+                // Solicita permiso de cámara frontal para activar el seguimiento ocular
                 val lanzadorPermisoCamara = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { concedido ->
@@ -142,6 +145,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Activa el seguimiento ocular solicitando cámara si aún falta permiso
                 fun solicitarOActivarSeguimientoOcular(activar: Boolean) {
                     if (!activar) {
                         modeloVista.cambiarSeguimientoOcularActivo(false)
@@ -161,7 +165,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Vincular inicio y liberación limpia de la cámara al ciclo de vida de la actividad
+                // Enlaza el encendido y apagado de la cámara al ciclo de vida
                 DisposableEffect(cicloVida, configuracionOcular.activo, permisoCamaraConcedido) {
                     val observador = LifecycleEventObserver { _, evento ->
                         when (evento) {
@@ -193,6 +197,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Alinea los colores de las barras del sistema con el tema activo
                 LaunchedEffect(colores.fondo) {
                     val colorBarra = colores.fondo.toArgb()
                     @Suppress("DEPRECATION")
@@ -203,15 +208,16 @@ class MainActivity : ComponentActivity() {
 
                 var permisoNotificacionSolicitado by rememberSaveable { mutableStateOf(false) }
 
-                // Permiso de notificaciones para Android 13+
+                // Lanzador de permiso de notificaciones para Android 13 o superior
                 val lanzadorPermisoNotificacion = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { _ -> }
 
+                // Solicita una sola vez permiso de notificaciones si aún no existe
                 fun asegurarPermisoNotificacion() {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !permisoNotificacionSolicitado) {
                         val concedido = ContextCompat.checkSelfPermission(
-                            this@MainActivity,
+                            this@ActividadPrincipal,
                             Manifest.permission.POST_NOTIFICATIONS
                         ) == PackageManager.PERMISSION_GRANTED
                         if (!concedido) {
@@ -224,14 +230,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Solicitar permiso de notificación al iniciar la primera reproducción
+                // Verifica el permiso de notificación al comenzar la reproducción
                 LaunchedEffect(estadoReproductor.reproduciendo) {
                     if (estadoReproductor.reproduciendo) {
                         asegurarPermisoNotificacion()
                     }
                 }
 
-                // Lanzador del dictado por voz: limpia espacios y pide confirmación antes de descargar
+                // Recibe la transcripción del dictado de voz para confirmarla
                 val lanzadorDictado = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { resultado ->
@@ -244,7 +250,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Lanzador de comando de voz para doble confirmación ocular (anti-Toque de Midas)
+                // Recibe comandos de voz para resolver una doble confirmación ocular
                 val lanzadorConfirmacionVoz = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.StartActivityForResult()
                 ) { resultado ->
@@ -279,14 +285,14 @@ class MainActivity : ComponentActivity() {
 
                 CompositionLocalProvider(LocalContextoOcular provides contextoOcularUI) {
                     if (!bienvenidaVista || mostrarBienvenidaManual) {
-                        BienvenidaDialog(
+                        DialogoBienvenida(
                             alFinalizarOOmitir = { modeloVista.marcarBienvenidaVista() },
                             alVibrarToque = { modeloVista.gestorHaptico.vibrarToqueLigero() }
                         )
                     }
 
                     if (mostrarTutorialOcular) {
-                        TutorialOcularDialog(
+                        DialogoTutorialOcular(
                             tiempoFijacionMs = configuracionOcular.tiempoFijacionMs,
                             contadorParpadeoLargo = contadorParpadeoLargo,
                             alFinalizar = { modeloVista.cerrarTutorialOcular(iniciarCalibracion = false) },
@@ -301,7 +307,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     if (mostrarCalibracionOcular && configuracionOcular.activo) {
-                        CalibracionOcularDialog(
+                        DialogoCalibracionOcular(
                             estadoMirada = estadoMirada,
                             alRegistrarPunto = { coordinadorOcular.reproducirSonidoCalibracion() },
                             alCompletarCalibracion = { calibracion ->
@@ -311,7 +317,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Superposición de doble confirmación (anti-Toque de Midas)
+                    // Muestra el diálogo de doble confirmación cuando existe una acción pendiente
                     estadoFijacion.confirmacionPendiente?.let { confirmacion ->
                         DialogoConfirmacionOcular(
                             confirmacion = confirmacion,
@@ -364,11 +370,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             bottomBar = {
-                                VoxBottomBar(
+                                BarraInferiorVox(
                                     pantallaActual = pantallaActual,
                                     alSeleccionarPantalla = { nuevaPantalla ->
                                         modeloVista.gestorHaptico.vibrarToqueLigero()
-                                        if (nuevaPantalla != VoxPantalla.AJUSTES) {
+                                        if (nuevaPantalla != PantallaVox.AJUSTES) {
                                             modeloVista.limpiarMensajeAjustes()
                                         }
                                         modeloVista.navegarA(nuevaPantalla)
@@ -377,8 +383,8 @@ class MainActivity : ComponentActivity() {
                             }
                         ) { rellenoInterno ->
                             when (pantallaActual) {
-                                VoxPantalla.ENTRADA -> {
-                                    EntradaScreen(
+                                PantallaVox.ENTRADA -> {
+                                    PantallaEntrada(
                                         cargando = cargando,
                                         etapaCarga = etapaCarga,
                                         mensajeEstado = mensajeEstado,
@@ -411,7 +417,7 @@ class MainActivity : ComponentActivity() {
                                             try {
                                                 lanzadorDictado.launch(intencionDictado)
                                             } catch (_: Exception) {
-                                                // El dispositivo no tiene dictado por voz
+                                                // Omite la acción si el dispositivo carece de dictado
                                             }
                                         },
                                         alConfirmarDictado = {
@@ -420,7 +426,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         alDescartarDictado = { modeloVista.descartarConfirmacionDictado() },
                                         alAbrirArticuloGuardado = {
-                                            modeloVista.navegarA(VoxPantalla.REPRODUCTOR)
+                                            modeloVista.navegarA(PantallaVox.REPRODUCTOR)
                                         },
                                         alVibrarToque = { modeloVista.gestorHaptico.vibrarToqueLigero() },
                                         modificador = Modifier
@@ -429,8 +435,8 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                VoxPantalla.REPRODUCTOR -> {
-                                    ReproductorScreen(
+                                PantallaVox.REPRODUCTOR -> {
+                                    PantallaReproductor(
                                         estado = estadoReproductor,
                                         tituloArticulo = articuloActivo?.titulo ?: "",
                                         oraciones = articuloActivo?.oraciones ?: emptyList(),
@@ -454,8 +460,8 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
 
-                                VoxPantalla.AJUSTES -> {
-                                    AjustesScreen(
+                                PantallaVox.AJUSTES -> {
+                                    PantallaAjustes(
                                         velocidadInicial = velocidadInicial,
                                         hapticoActivo = hapticoActivo,
                                         vozNaturalActiva = vozNaturalActiva,
@@ -488,8 +494,8 @@ class MainActivity : ComponentActivity() {
                                         alCambiarSeguimientoOcularActivo = { activar ->
                                             solicitarOActivarSeguimientoOcular(activar)
                                         },
-                                        alCambiarTiempoFijacionOcular = { ms ->
-                                            modeloVista.cambiarTiempoFijacionOcular(ms)
+                                        alCambiarTiempoFijacionOcular = { milisegundos ->
+                                            modeloVista.cambiarTiempoFijacionOcular(milisegundos)
                                         },
                                         alCambiarPausaAutomaticaMirada = { activa ->
                                             modeloVista.cambiarPausaAutomaticaMirada(activa)
@@ -533,7 +539,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
 
-                        // Cursor ocular persistente sobre la pantalla principal
+                        // Superpone el puntero ocular sobre toda la pantalla principal
                         CapaCursorOcular()
                     }
                 }
@@ -541,10 +547,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /**
-     * Compatibilidad con pulsadores externos e Interruptores por Cámara:
-     * permite confirmar acciones delicadas o activar el botón bajo la mirada con un pulsador físico.
-     */
+    // Intercepta teclas y pulsadores externos para confirmar o activar controles
     override fun dispatchKeyEvent(evento: KeyEvent): Boolean {
         if (evento.action == KeyEvent.ACTION_DOWN) {
             val esPulsadorConfirmacion = when (evento.keyCode) {
@@ -554,7 +557,7 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_HEADSETHOOK,
                 KeyEvent.KEYCODE_BUTTON_A -> true
                 KeyEvent.KEYCODE_VOLUME_UP -> {
-                    // Volumen + actúa como pulsador cuando hay una doble confirmación pendiente
+                    // Permite confirmar con volumen arriba solo si hay confirmación pendiente
                     modeloVista.coordinadorOcular.controladorFijacion.obtenerConfirmacionPendiente() != null
                 }
                 else -> false
@@ -571,18 +574,20 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(evento)
     }
 
+    // Recibe enlaces compartidos cuando la actividad ya se encontraba abierta
     override fun onNewIntent(intencion: Intent) {
         super.onNewIntent(intencion)
         setIntent(intencion)
         procesarIntencion(intencion)
     }
 
+    // Extrae el texto compartido por otra aplicación y solicita su lectura
     private fun procesarIntencion(intencion: Intent?) {
         if (intencion == null) return
         if (intencion.action == Intent.ACTION_SEND && intencion.type == "text/plain") {
             val textoCompartido = intencion.getStringExtra(Intent.EXTRA_TEXT)
             if (!textoCompartido.isNullOrBlank()) {
-                modeloVista.procesarIntentCompartido(textoCompartido)
+                modeloVista.procesarEnlaceCompartido(textoCompartido)
             }
         }
     }

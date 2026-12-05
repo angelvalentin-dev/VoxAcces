@@ -5,8 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -30,12 +28,14 @@ import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 import kotlinx.coroutines.delay
 
+// Define la posición relativa y nombre de cada objetivo de calibración
 private data class PuntoCalibracion(
     val nombre: String,
     val xFraccion: Float,
     val yFraccion: Float
 )
 
+// Secuencia fija de cinco puntos para calibrar el rango ocular
 private val PUNTOS_CALIBRACION = listOf(
     PuntoCalibracion("Centro", 0.50f, 0.50f),
     PuntoCalibracion("Arriba izquierda", 0.14f, 0.16f),
@@ -44,12 +44,9 @@ private val PUNTOS_CALIBRACION = listOf(
     PuntoCalibracion("Abajo izquierda", 0.14f, 0.84f)
 )
 
-/**
- * Calibración rápida de 5 puntos (~5–6 segundos) que adapta el seguimiento ocular
- * a la distancia, ángulo de cámara y postura natural del usuario.
- */
+// Ejecuta el diálogo interactivo de calibración ocular de cinco puntos
 @Composable
-fun CalibracionOcularDialog(
+fun DialogoCalibracionOcular(
     estadoMirada: EstadoMirada,
     alRegistrarPunto: () -> Unit,
     alCompletarCalibracion: (CalibracionOcular) -> Unit,
@@ -63,11 +60,12 @@ fun CalibracionOcularDialog(
     var progresoPunto by remember { mutableFloatStateOf(0f) }
     val promediosCapturados = remember { mutableStateListOf<Pair<Float, Float>>() }
 
+    // Captura muestras estables de mirada para cada punto de la secuencia
     LaunchedEffect(indicePunto) {
         if (indicePunto >= PUNTOS_CALIBRACION.size) return@LaunchedEffect
 
         progresoPunto = 0f
-        // Breve pausa para que el usuario dirija la mirada hacia el nuevo punto
+        // Espera breve para que el usuario fije la vista en el objetivo
         delay(550L)
 
         val muestrasX = mutableListOf<Float>()
@@ -76,15 +74,15 @@ fun CalibracionOcularDialog(
 
         while (muestrasX.size < muestrasObjetivo) {
             delay(55L)
-            val m = miradaActual
-            if (m.rostroDetectado && !m.ojosCerrados) {
-                muestrasX.add(m.rawX)
-                muestrasY.add(m.rawY)
+            val muestraActual = miradaActual
+            if (muestraActual.rostroDetectado && !muestraActual.ojosCerrados) {
+                muestrasX.add(muestraActual.miradaBrutaX)
+                muestrasY.add(muestraActual.miradaBrutaY)
                 progresoPunto = (muestrasX.size.toFloat() / muestrasObjetivo).coerceIn(0f, 1f)
             }
         }
 
-        // Descartar extremos (media recortada) para eliminar cualquier parpadeo o sacada
+        // Calcula promedio recortado para descartar parpadeos o desviaciones extremas
         val promedioX = promedioRecortado(muestrasX)
         val promedioY = promedioRecortado(muestrasY)
         promediosCapturados.add(promedioX to promedioY)
@@ -118,22 +116,22 @@ fun CalibracionOcularDialog(
                 .fillMaxSize()
                 .background(colores.fondo)
         ) {
-            // Punto de calibración animado
+            // Dibuja el objetivo actual y su arco circular de progreso
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val cx = size.width * punto.xFraccion
-                val cy = size.height * punto.yFraccion
+                val centroX = size.width * punto.xFraccion
+                val centroY = size.height * punto.yFraccion
                 val radioExterior = 36.dp.toPx()
                 val radioInterior = 10.dp.toPx()
 
                 drawCircle(
                     color = colores.superficie,
                     radius = radioExterior + 8.dp.toPx(),
-                    center = Offset(cx, cy)
+                    center = Offset(centroX, centroY)
                 )
                 drawCircle(
                     color = colores.primario,
                     radius = radioExterior,
-                    center = Offset(cx, cy),
+                    center = Offset(centroX, centroY),
                     style = Stroke(width = 3.5.dp.toPx())
                 )
                 if (progresoPunto > 0f) {
@@ -142,7 +140,7 @@ fun CalibracionOcularDialog(
                         startAngle = -90f,
                         sweepAngle = 360f * progresoPunto,
                         useCenter = false,
-                        topLeft = Offset(cx - radioExterior, cy - radioExterior),
+                        topLeft = Offset(centroX - radioExterior, centroY - radioExterior),
                         size = Size(radioExterior * 2f, radioExterior * 2f),
                         style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
                     )
@@ -150,11 +148,11 @@ fun CalibracionOcularDialog(
                 drawCircle(
                     color = Color.White,
                     radius = radioInterior,
-                    center = Offset(cx, cy)
+                    center = Offset(centroX, centroY)
                 )
             }
 
-            // Tarjeta informativa posicionada sin tapar el punto actual
+            // Posiciona las instrucciones sin obstruir el objetivo de calibración
             val alineacionTarjeta = if (indicePunto == 0) Alignment.TopCenter else Alignment.Center
             Column(
                 modifier = Modifier
@@ -207,11 +205,12 @@ fun CalibracionOcularDialog(
     }
 }
 
+// Calcula la media excluyendo el veinte por ciento de extremos
 private fun promedioRecortado(valores: List<Float>): Float {
     if (valores.isEmpty()) return 0f
     if (valores.size < 5) return valores.average().toFloat()
     val ordenados = valores.sorted()
     val recorte = (ordenados.size * 0.2f).toInt().coerceAtLeast(1)
-    val sub = ordenados.subList(recorte, ordenados.size - recorte)
-    return if (sub.isEmpty()) ordenados.average().toFloat() else sub.average().toFloat()
+    val sublista = ordenados.subList(recorte, ordenados.size - recorte)
+    return if (sublista.isEmpty()) ordenados.average().toFloat() else sublista.average().toFloat()
 }

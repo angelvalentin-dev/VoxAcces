@@ -3,31 +3,28 @@ package com.voxaccess.app.eyetracking
 import kotlin.math.abs
 import kotlin.math.hypot
 
-/**
- * Estimador matemático de mirada, atención visual y parpadeo largo intencional.
- * Combina posición del iris, blendshapes de mirada y orientación de cabeza con filtrado
- * adaptativo (tipo One-Euro) para eliminar el temblor de las cámaras móviles manteniendo
- * transiciones ágiles entre controles grandes (margen de error de 0.5° a 1°).
- */
+// Estima la dirección de mirada, atención visual y parpadeo largo intencional
 class EstimadorMirada {
 
-    private var rawSuavizadoX: Float = 0f
-    private var rawSuavizadoY: Float = 0f
+    // Coordenadas suavizadas acumuladas del vector de mirada sin normalizar
+    private var brutoSuavizadoX: Float = 0f
+    private var brutoSuavizadoY: Float = 0f
     private var inicializado: Boolean = false
 
-    // Estado de atención (mirando pantalla vs vista apartada)
+    // Estado interno de histéresis para atención visual sobre la pantalla
     private var mirandoPantallaActual: Boolean = false
     private var inicioCambioAtencionMs: Long? = null
     private var objetivoAtencion: Boolean = false
 
-    // Estado de parpadeo largo intencional
+    // Estado interno para medir parpadeo largo y período refractario
     private var inicioOjosCerradosMs: Long? = null
     private var parpadeoLargoYaDisparado: Boolean = false
     private var ultimoParpadeoDisparadoMs: Long = Long.MIN_VALUE / 2
 
+    // Restablece los filtros y temporizadores del estimador a valores iniciales
     fun reiniciar() {
-        rawSuavizadoX = 0f
-        rawSuavizadoY = 0f
+        brutoSuavizadoX = 0f
+        brutoSuavizadoY = 0f
         inicializado = false
         mirandoPantallaActual = false
         inicioCambioAtencionMs = null
@@ -37,6 +34,7 @@ class EstimadorMirada {
         ultimoParpadeoDisparadoMs = Long.MIN_VALUE / 2
     }
 
+    // Procesa una muestra facial y calcula la mirada normalizada y atención
     fun procesar(
         muestra: MuestraFacial,
         calibracion: CalibracionOcular,
@@ -44,17 +42,18 @@ class EstimadorMirada {
     ): EstadoMirada {
         val ahora = muestra.marcaTiempoMs
 
+        // Gestiona la ausencia de rostro actualizando el temporizador de atención
         if (!muestra.rostroDetectado) {
             inicioOjosCerradosMs = null
             parpadeoLargoYaDisparado = false
             val mirando = actualizarAtencion(candidatoMirando = false, ahoraMs = ahora)
-            val x = calibracion.mapearX(rawSuavizadoX, sensibilidad)
-            val y = calibracion.mapearY(rawSuavizadoY, sensibilidad)
+            val x = calibracion.mapearX(brutoSuavizadoX, sensibilidad)
+            val y = calibracion.mapearY(brutoSuavizadoY, sensibilidad)
             return EstadoMirada(
                 xNormalizada = x,
                 yNormalizada = y,
-                rawX = rawSuavizadoX,
-                rawY = rawSuavizadoY,
+                miradaBrutaX = brutoSuavizadoX,
+                miradaBrutaY = brutoSuavizadoY,
                 rostroDetectado = false,
                 mirandoPantalla = mirando,
                 ojosCerrados = false,
@@ -63,7 +62,7 @@ class EstimadorMirada {
             )
         }
 
-        // Detección de cierre ocular (ambos ojos para evitar falsos positivos con guiños accidentales)
+        // Detecta cierre simultáneo de ambos ojos para filtrar guiños accidentales
         val cierrePromedio = (muestra.cierreOjoIzquierdo + muestra.cierreOjoDerecho) * 0.5f
         val ambosCerrados = cierrePromedio >= UMBRAL_PARPADEO &&
             muestra.cierreOjoIzquierdo >= UMBRAL_PARPADEO_MIN_OJO &&
@@ -72,6 +71,7 @@ class EstimadorMirada {
         var progresoParpadeo = 0f
         var parpadeoLargoDisparado = false
 
+        // Calcula progreso y disparo único del parpadeo largo intencional
         if (ambosCerrados) {
             val inicio = inicioOjosCerradosMs ?: ahora.also { inicioOjosCerradosMs = it }
             val duracion = (ahora - inicio).coerceAtLeast(0L)
@@ -94,50 +94,50 @@ class EstimadorMirada {
             parpadeoLargoYaDisparado = false
         }
 
-        // Fusión ponderada de iris + blendshapes de mirada + postura de cabeza
-        // Congelamos la posición del puntero mientras los ojos están cerrados (evita saltos durante el parpadeo)
-        val rawObjetivoX = (
+        // Combina iris, gestos oculares y orientación de cabeza con pesos fijos
+        val brutoObjetivoX = (
             muestra.irisX * PESO_IRIS_X +
-                muestra.blendMiradaX * PESO_BLEND_X +
+                muestra.gestoMiradaX * PESO_GESTO_X +
                 muestra.giroCabezaX * PESO_CABEZA_X
             ).coerceIn(-1f, 1f)
 
-        val rawObjetivoY = (
+        val brutoObjetivoY = (
             muestra.irisY * PESO_IRIS_Y +
-                muestra.blendMiradaY * PESO_BLEND_Y +
+                muestra.gestoMiradaY * PESO_GESTO_Y +
                 muestra.giroCabezaY * PESO_CABEZA_Y
             ).coerceIn(-1f, 1f)
 
+        // Aplica suavizado adaptativo congelando el puntero durante un parpadeo
         if (!inicializado) {
-            rawSuavizadoX = rawObjetivoX
-            rawSuavizadoY = rawObjetivoY
+            brutoSuavizadoX = brutoObjetivoX
+            brutoSuavizadoY = brutoObjetivoY
             inicializado = true
         } else if (!ambosCerrados) {
-            val delta = hypot(rawObjetivoX - rawSuavizadoX, rawObjetivoY - rawSuavizadoY)
-            // Zona muerta muy fina para evitar micro-temblor al fijar un botón
-            if (delta > ZONA_MUERTA_RAW) {
-                val alpha = calcularFactorSuavizadoAdaptativo(delta)
-                rawSuavizadoX += (rawObjetivoX - rawSuavizadoX) * alpha
-                rawSuavizadoY += (rawObjetivoY - rawSuavizadoY) * alpha
+            val desplazamiento = hypot(brutoObjetivoX - brutoSuavizadoX, brutoObjetivoY - brutoSuavizadoY)
+            // Filtra temblores mínimos para estabilizar la fijación sobre controles
+            if (desplazamiento > ZONA_MUERTA_BRUTA) {
+                val factorSuavizado = calcularFactorSuavizadoAdaptativo(desplazamiento)
+                brutoSuavizadoX += (brutoObjetivoX - brutoSuavizadoX) * factorSuavizado
+                brutoSuavizadoY += (brutoObjetivoY - brutoSuavizadoY) * factorSuavizado
             }
         }
 
-        // Determinar si la persona sigue mirando hacia el teléfono
+        // Evalúa si el usuario mantiene la atención orientada hacia la pantalla
         val duracionOjosCerrados = inicioOjosCerradosMs?.let { ahora - it } ?: 0L
-        val cabezaDentroDeCono = abs(muestra.giroCabezaX) <= CONO_ATENCION_YAW &&
-            abs(muestra.giroCabezaY) <= CONO_ATENCION_PITCH
+        val cabezaDentroDeCono = abs(muestra.giroCabezaX) <= CONO_ATENCION_HORIZONTAL &&
+            abs(muestra.giroCabezaY) <= CONO_ATENCION_VERTICAL
         val ojosCerradosProlongados = duracionOjosCerrados >= UMBRAL_OJOS_CERRADOS_SIN_ATENCION_MS
         val candidatoMirando = cabezaDentroDeCono && !ojosCerradosProlongados
         val mirandoPantalla = actualizarAtencion(candidatoMirando = candidatoMirando, ahoraMs = ahora)
 
-        val xNorm = calibracion.mapearX(rawSuavizadoX, sensibilidad)
-        val yNorm = calibracion.mapearY(rawSuavizadoY, sensibilidad)
+        val xNormalizada = calibracion.mapearX(brutoSuavizadoX, sensibilidad)
+        val yNormalizada = calibracion.mapearY(brutoSuavizadoY, sensibilidad)
 
         return EstadoMirada(
-            xNormalizada = xNorm,
-            yNormalizada = yNorm,
-            rawX = rawSuavizadoX,
-            rawY = rawSuavizadoY,
+            xNormalizada = xNormalizada,
+            yNormalizada = yNormalizada,
+            miradaBrutaX = brutoSuavizadoX,
+            miradaBrutaY = brutoSuavizadoY,
             rostroDetectado = true,
             mirandoPantalla = mirandoPantalla,
             ojosCerrados = ambosCerrados,
@@ -146,6 +146,7 @@ class EstimadorMirada {
         )
     }
 
+    // Aplica histéresis temporal antes de cambiar el estado de atención visual
     private fun actualizarAtencion(candidatoMirando: Boolean, ahoraMs: Long): Boolean {
         if (candidatoMirando == mirandoPantallaActual) {
             inicioCambioAtencionMs = null
@@ -173,31 +174,35 @@ class EstimadorMirada {
         return mirandoPantallaActual
     }
 
-    private fun calcularFactorSuavizadoAdaptativo(delta: Float): Float {
-        // Movimientos diminutos -> suavizado alto (alpha bajo = puntero estable)
-        // Movimientos rápidos (sacadas) -> respuesta ágil (alpha más alto)
-        val normalizado = ((delta - ZONA_MUERTA_RAW) / 0.16f).coerceIn(0f, 1f)
-        return ALPHA_MINIMO + (ALPHA_MAXIMO - ALPHA_MINIMO) * normalizado
+    // Ajusta el factor de suavizado según la velocidad del cambio ocular
+    private fun calcularFactorSuavizadoAdaptativo(desplazamiento: Float): Float {
+        val normalizado = ((desplazamiento - ZONA_MUERTA_BRUTA) / 0.16f).coerceIn(0f, 1f)
+        return FACTOR_SUAVIZADO_MINIMO + (FACTOR_SUAVIZADO_MAXIMO - FACTOR_SUAVIZADO_MINIMO) * normalizado
     }
 
     companion object {
+        // Pesos de fusión horizontal entre iris, gestos oculares y cabeza
         private const val PESO_IRIS_X = 0.35f
-        private const val PESO_BLEND_X = 0.25f
+        private const val PESO_GESTO_X = 0.25f
         private const val PESO_CABEZA_X = 0.40f
 
+        // Pesos de fusión vertical entre iris, gestos oculares y cabeza
         private const val PESO_IRIS_Y = 0.30f
-        private const val PESO_BLEND_Y = 0.25f
+        private const val PESO_GESTO_Y = 0.25f
         private const val PESO_CABEZA_Y = 0.45f
 
-        private const val ZONA_MUERTA_RAW = 0.004f
-        private const val ALPHA_MINIMO = 0.14f
-        private const val ALPHA_MAXIMO = 0.52f
+        // Parámetros de zona muerta y suavizado exponencial adaptativo
+        private const val ZONA_MUERTA_BRUTA = 0.004f
+        private const val FACTOR_SUAVIZADO_MINIMO = 0.14f
+        private const val FACTOR_SUAVIZADO_MAXIMO = 0.52f
 
+        // Umbrales de cierre ocular para parpadeo y ausencia de atención
         private const val UMBRAL_PARPADEO = 0.56f
         private const val UMBRAL_PARPADEO_MIN_OJO = 0.45f
         private const val UMBRAL_OJOS_CERRADOS_SIN_ATENCION_MS = 1_500L
 
-        private const val CONO_ATENCION_YAW = 0.62f
-        private const val CONO_ATENCION_PITCH = 0.58f
+        // Límites de giro horizontal y vertical para considerar atención activa
+        private const val CONO_ATENCION_HORIZONTAL = 0.62f
+        private const val CONO_ATENCION_VERTICAL = 0.58f
     }
 }

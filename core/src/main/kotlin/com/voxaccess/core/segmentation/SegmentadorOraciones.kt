@@ -3,16 +3,19 @@ package com.voxaccess.core.segmentation
 import java.text.BreakIterator
 import java.util.Locale
 
+// Divide texto en oraciones evitando cortes erróneos por abreviaturas o números
 class SegmentadorOraciones {
 
     companion object {
-        private val REGEX_ESPACIOS = Regex("\\s+")
-        private val REGEX_SIGLA_CON_PUNTOS = Regex("^(?:[\\p{L}]\\.){2,}$")
-        private val REGEX_DECIMAL_FINAL = Regex(".*\\d+\\.$")
-        private val REGEX_INICIO_DIGITO = Regex("^\\d.*")
-        private val REGEX_FECHA_PARCIAL = Regex(".*\\b\\d{1,2}\\.$")
-        private val REGEX_FECHA_CONTINUACION = Regex("^\\d{1,2}\\.\\d{2,4}\\b.*")
+        // Expresiones regulares para detectar siglas, fechas y decimales partidos
+        private val EXPRESION_ESPACIOS = Regex("\\s+")
+        private val EXPRESION_SIGLA_CON_PUNTOS = Regex("^(?:[\\p{L}]\\.){2,}$")
+        private val EXPRESION_DECIMAL_FINAL = Regex(".*\\d+\\.$")
+        private val EXPRESION_INICIO_DIGITO = Regex("^\\d.*")
+        private val EXPRESION_FECHA_PARCIAL = Regex(".*\\b\\d{1,2}\\.$")
+        private val EXPRESION_FECHA_CONTINUACION = Regex("^\\d{1,2}\\.\\d{2,4}\\b.*")
 
+        // Abreviaturas frecuentes en español que no terminan una oración
         private val ABREVIATURAS_ES = setOf(
             "dr", "dra", "sr", "sra", "srta", "prof", "profa", "ing", "lic", "arq", "mtro", "mtra",
             "ee", "uu", "ee. uu", "ee.uu", "eu", "etc", "pág", "págs", "pag", "pags",
@@ -21,6 +24,7 @@ class SegmentadorOraciones {
             "ej", "p.ej", "aprox", "fig", "s.a", "c.v", "d.c", "a.c"
         )
 
+        // Abreviaturas frecuentes en inglés que no terminan una oración
         private val ABREVIATURAS_EN = setOf(
             "mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "etc",
             "e.g", "i.e", "u.s", "u.s.a", "u.k", "ph.d", "a.m", "p.m",
@@ -28,113 +32,115 @@ class SegmentadorOraciones {
             "jan", "feb", "mar", "apr", "aug", "sept", "oct", "nov", "dec"
         )
 
+        // Conjunto unificado de abreviaturas protegidas en ambos idiomas
         private val TODAS_ABREVIATURAS = ABREVIATURAS_ES + ABREVIATURAS_EN
     }
 
+    // Segmenta un texto en oraciones limpias y corrige cortes falsos
     fun segmentar(texto: String, idioma: String = "es"): List<String> {
         val textoLimpio = texto.trim()
         if (textoLimpio.isEmpty()) return emptyList()
 
-        val locale = if (idioma.startsWith("en", ignoreCase = true)) Locale.ENGLISH else Locale("es", "MX")
-        val iterator = BreakIterator.getSentenceInstance(locale)
-        iterator.setText(textoLimpio)
+        // Obtiene límites iniciales de oración según el idioma indicado
+        val configuracionRegional = if (idioma.startsWith("en", ignoreCase = true)) Locale.ENGLISH else Locale("es", "MX")
+        val iterador = BreakIterator.getSentenceInstance(configuracionRegional)
+        iterador.setText(textoLimpio)
 
         val oracionesCandidatas = mutableListOf<String>()
-        var start = iterator.first()
-        var end = iterator.next()
+        var inicio = iterador.first()
+        var fin = iterador.next()
 
-        while (end != BreakIterator.DONE) {
-            val oracion = textoLimpio.substring(start, end).trim()
+        while (fin != BreakIterator.DONE) {
+            val oracion = textoLimpio.substring(inicio, fin).trim()
             if (oracion.isNotEmpty()) {
                 oracionesCandidatas.add(oracion)
             }
-            start = end
-            end = iterator.next()
+            inicio = fin
+            fin = iterador.next()
         }
 
-        // Unir oraciones cortadas por abreviaturas, siglas, fechas, decimales o iniciales usando StringBuilder
+        // Recombina fragmentos partidos por abreviaturas, siglas, fechas o decimales
         val oracionesCorregidas = mutableListOf<String>()
-        val buffer = StringBuilder()
+        val acumulador = StringBuilder()
 
-        for (i in oracionesCandidatas.indices) {
-            val actual = oracionesCandidatas[i]
-            if (buffer.isNotEmpty()) {
-                buffer.append(' ')
+        for (indice in oracionesCandidatas.indices) {
+            val actual = oracionesCandidatas[indice]
+            if (acumulador.isNotEmpty()) {
+                acumulador.append(' ')
             }
-            buffer.append(actual)
+            acumulador.append(actual)
 
-            val siguiente = oracionesCandidatas.getOrNull(i + 1)
+            val siguiente = oracionesCandidatas.getOrNull(indice + 1)
             if (siguiente != null && debeFusionarseConSiguiente(actual, siguiente)) {
                 continue
             }
 
-            oracionesCorregidas.add(buffer.toString())
-            buffer.setLength(0)
+            oracionesCorregidas.add(acumulador.toString())
+            acumulador.setLength(0)
         }
 
-        if (buffer.isNotEmpty()) {
-            oracionesCorregidas.add(buffer.toString())
+        if (acumulador.isNotEmpty()) {
+            oracionesCorregidas.add(acumulador.toString())
         }
 
         return oracionesCorregidas
     }
 
+    // Determina si dos fragmentos consecutivos pertenecen a la misma oración
     private fun debeFusionarseConSiguiente(oracion: String, siguiente: String): Boolean {
         val limpia = oracion.trimEnd()
         if (!limpia.endsWith(".")) return false
 
         val siguienteLimpia = siguiente.trimStart()
 
-        // Decimales o fechas partidas (ej. "3." + "14" o "12." + "05.2026")
-        if (REGEX_FECHA_PARCIAL.matches(limpia) && REGEX_FECHA_CONTINUACION.matches(siguienteLimpia)) {
+        // Detecta fechas numéricas o decimales divididos en el punto
+        if (EXPRESION_FECHA_PARCIAL.matches(limpia) && EXPRESION_FECHA_CONTINUACION.matches(siguienteLimpia)) {
             return true
         }
-        if (REGEX_DECIMAL_FINAL.matches(limpia) && REGEX_INICIO_DIGITO.matches(siguienteLimpia)) {
+        if (EXPRESION_DECIMAL_FINAL.matches(limpia) && EXPRESION_INICIO_DIGITO.matches(siguienteLimpia)) {
             return true
         }
 
-        val palabras = limpia.split(REGEX_ESPACIOS)
+        val palabras = limpia.split(EXPRESION_ESPACIOS)
         val ultimaConPunto = palabras.lastOrNull() ?: return false
         val ultimaSinPunto = ultimaConPunto.trimEnd('.').trimStart('(', '[', '"', '«', '“', '¡', '¿')
         if (ultimaSinPunto.isEmpty()) return false
 
-        // Inicial suelta con punto, por ejemplo "J." o "A."
+        // Protege iniciales de una letra seguidas de punto
         if (ultimaSinPunto.length == 1 && ultimaSinPunto[0].isLetter()) {
             return true
         }
 
-        // Siglas con puntos intercalados en español o inglés (ej. O.N.U., U.S.A., S.A., e.g., i.e.)
+        // Protege siglas con puntos intercalados cuando la frase continúa
         val ultimaLimpiaConPunto = ultimaConPunto.trimStart('(', '[', '"', '«', '“', '¡', '¿')
-        if (REGEX_SIGLA_CON_PUNTOS.matches(ultimaLimpiaConPunto)) {
-            // Si la siguiente oración comienza con minúscula o número o conector, casi seguro continúa la misma oración
+        if (EXPRESION_SIGLA_CON_PUNTOS.matches(ultimaLimpiaConPunto)) {
             val primerCaracterSiguiente = siguienteLimpia.firstOrNull()
             if (primerCaracterSiguiente != null &&
                 (primerCaracterSiguiente.isLowerCase() || primerCaracterSiguiente.isDigit() || primerCaracterSiguiente == ',')
             ) {
                 return true
             }
-            // Siglas compuestas conocidas que normalmente preceden texto en la misma oración
-            val lowerSinPunto = ultimaSinPunto.lowercase()
-            if (lowerSinPunto in TODAS_ABREVIATURAS) {
+            val minusculasSinPunto = ultimaSinPunto.lowercase()
+            if (minusculasSinPunto in TODAS_ABREVIATURAS) {
                 return true
             }
         }
 
-        // Abreviatura conocida en español o inglés
-        val palabraLower = ultimaSinPunto.lowercase()
-        if (TODAS_ABREVIATURAS.contains(palabraLower)) {
+        // Protege abreviaturas conocidas en español o inglés
+        val palabraMinusculas = ultimaSinPunto.lowercase()
+        if (TODAS_ABREVIATURAS.contains(palabraMinusculas)) {
             return true
         }
 
-        // Casos compuestos como "EE. UU."
+        // Protege abreviaturas compuestas de dos términos separados por espacio
         if (palabras.size >= 2) {
-            val par = "${palabras[palabras.size - 2].lowercase()} $palabraLower"
+            val par = "${palabras[palabras.size - 2].lowercase()} $palabraMinusculas"
             if (par == "ee. uu" || par == "s. a" || par == "c. v") {
                 return true
             }
         }
 
-        // Número al final de la oración, por ejemplo "3." o "art. 5."
+        // Protege numeraciones terminadas en punto antes de su contenido
         if (ultimaSinPunto.all { it.isDigit() }) {
             return true
         }

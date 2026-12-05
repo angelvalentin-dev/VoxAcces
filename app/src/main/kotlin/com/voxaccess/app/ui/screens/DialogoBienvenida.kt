@@ -1,6 +1,5 @@
 package com.voxaccess.app.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,11 +22,13 @@ import com.voxaccess.app.ui.eyetracking.blancoOcular
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
+// Modela un paso informativo dentro de la guía de bienvenida
 private data class PasoBienvenida(
     val titulo: String,
     val descripcion: String
 )
 
+// Lista ordenada de pasos presentados al iniciar por primera vez
 private val PASOS_BIENVENIDA = listOf(
     PasoBienvenida(
         titulo = "1. Captura artículos",
@@ -47,8 +48,9 @@ private val PASOS_BIENVENIDA = listOf(
     )
 )
 
+// Presenta el diálogo inicial con los pasos esenciales de uso accesible
 @Composable
-fun BienvenidaDialog(
+fun DialogoBienvenida(
     alFinalizarOOmitir: () -> Unit,
     alVibrarToque: () -> Unit
 ) {
@@ -85,6 +87,7 @@ fun BienvenidaDialog(
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    // Encabezado del diálogo y acción rápida para omitir
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -151,6 +154,7 @@ fun BienvenidaDialog(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
+                    // Botones de navegación entre pasos de bienvenida
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

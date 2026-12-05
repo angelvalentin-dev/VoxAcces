@@ -7,12 +7,14 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.view.accessibility.AccessibilityManager
 
-// Gestor de retroalimentación háptica para botones y gestos
+// Gestiona la retroalimentación háptica para botones, navegación y confirmaciones
 class GestorHaptico(contexto: Context) {
 
+    // Servicio de accesibilidad para detectar exploración táctil activa
     private val gestorAccesibilidad: AccessibilityManager? =
         contexto.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
 
+    // Servicio de vibración compatible con versiones recientes y anteriores de Android
     private val vibrador: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val gestorVibrador = contexto.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         gestorVibrador?.defaultVibrator
@@ -21,21 +23,25 @@ class GestorHaptico(contexto: Context) {
         contexto.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
     }
 
+    // Indica si el usuario mantiene activa la retroalimentación háptica
     @Volatile
     var habilitado: Boolean = true
 
+    // Comprueba si la exploración táctil de TalkBack está habilitada
     private fun talkBackActivo(): Boolean {
-        val am = gestorAccesibilidad ?: return false
-        return am.isEnabled && am.isTouchExplorationEnabled
+        val gestor = gestorAccesibilidad ?: return false
+        return gestor.isEnabled && gestor.isTouchExplorationEnabled
     }
 
+    // Evalúa si corresponde emitir vibración respetando preferencias y TalkBack
     private fun puedeVibrar(suprimirConTalkBack: Boolean): Boolean {
         if (!habilitado || vibrador == null || !vibrador.hasVibrator()) return false
-        // Evitar doble vibración cuando la exploración táctil de TalkBack ya proporciona háptico
+        // Evita vibración duplicada cuando TalkBack ya emite respuesta táctil
         if (suprimirConTalkBack && talkBackActivo()) return false
         return true
     }
 
+    // Emite una vibración corta al pulsar un botón estándar
     fun vibrarToqueLigero() {
         if (!puedeVibrar(suprimirConTalkBack = true)) return
 
@@ -47,6 +53,7 @@ class GestorHaptico(contexto: Context) {
         }
     }
 
+    // Emite un pulso breve al avanzar o retroceder de oración
     fun vibrarCambioOracion() {
         if (!puedeVibrar(suprimirConTalkBack = true)) return
 
@@ -58,6 +65,7 @@ class GestorHaptico(contexto: Context) {
         }
     }
 
+    // Emite una vibración intensa para avisos y confirmaciones delicadas
     fun vibrarConfirmacionFuerte() {
         if (!puedeVibrar(suprimirConTalkBack = false)) return
 

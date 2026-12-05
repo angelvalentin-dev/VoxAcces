@@ -30,11 +30,7 @@ import com.voxaccess.app.eyetracking.FuenteConfirmacion
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
-/**
- * Superposición de doble confirmación para prevenir el problema del Toque de Midas en acciones
- * delicadas (borrar artículos guardados, cargar un enlace nuevo, etc.).
- * Permite confirmar con: parpadeo largo (~0.5 s), comando de voz o pulsador externo.
- */
+// Muestra el diálogo de doble confirmación ocular para acciones delicadas
 @Composable
 fun DialogoConfirmacionOcular(
     confirmacion: ConfirmacionPendienteOcular,
@@ -105,7 +101,7 @@ fun DialogoConfirmacionOcular(
                         lineHeight = 21.sp.escalar(escala)
                     )
 
-                    // Indicador en vivo de parpadeo largo (~0.5 s)
+                    // Indicador en vivo del progreso de parpadeo largo
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -157,7 +153,7 @@ fun DialogoConfirmacionOcular(
                         )
                     }
 
-                    // Botón para confirmar con comando de voz ("Confirmar" / "Sí")
+                    // Botón para confirmar mediante reconocimiento de voz
                     Button(
                         onClick = alIniciarConfirmacionVoz,
                         colors = ButtonDefaults.buttonColors(
@@ -222,7 +218,7 @@ fun DialogoConfirmacionOcular(
                             )
                         }
 
-                        // Confirmación manual táctil (no se registra como blanco ocular para evitar Toque de Midas)
+                        // Botón solo táctil para evitar confirmación involuntaria por mirada
                         Button(
                             onClick = { alConfirmarManual(FuenteConfirmacion.TOQUE_MANUAL) },
                             colors = ButtonDefaults.buttonColors(
@@ -242,7 +238,7 @@ fun DialogoConfirmacionOcular(
                         }
                     }
 
-                    // Cuenta regresiva visual antes de autocancelación segura
+                    // Cuenta regresiva visual antes de la cancelación automática
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         LinearProgressIndicator(
                             progress = { progresoTiempo },

@@ -36,6 +36,7 @@ import com.voxaccess.app.eyetracking.ControladorFijacionOcular
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
+// Modela cada paso explicativo del tutorial de seguimiento ocular
 private data class PasoTutorialOcular(
     val titulo: String,
     val descripcion: String,
@@ -43,6 +44,7 @@ private data class PasoTutorialOcular(
     val icono: ImageVector
 )
 
+// Contenido secuencial de los cinco pasos del tutorial ocular
 private val PASOS_TUTORIAL_OCULAR = listOf(
     PasoTutorialOcular(
         titulo = "1. Posición y privacidad local",
@@ -76,12 +78,9 @@ private val PASOS_TUTORIAL_OCULAR = listOf(
     )
 )
 
-/**
- * Tutorial rápido e interactivo para dominar el seguimiento ocular de VoxAccess.
- * 100% operable con la mirada y también con tacto.
- */
+// Muestra la guía interactiva paso a paso del seguimiento ocular
 @Composable
-fun TutorialOcularDialog(
+fun DialogoTutorialOcular(
     tiempoFijacionMs: Int,
     contadorParpadeoLargo: Int,
     alFinalizar: () -> Unit,
@@ -97,11 +96,14 @@ fun TutorialOcularDialog(
     var parpadeoBaseEnPaso4 by remember { mutableIntStateOf(contadorParpadeoLargo) }
     var practicaParpadeoCompletada by remember { mutableStateOf(false) }
 
+    // Registra el contador base al llegar al paso de práctica de parpadeo
     LaunchedEffect(pasoActual) {
         if (pasoActual == 3) {
             parpadeoBaseEnPaso4 = contadorParpadeoLargo
         }
     }
+
+    // Marca completada la práctica al detectar un nuevo parpadeo largo
     LaunchedEffect(contadorParpadeoLargo, pasoActual) {
         if (pasoActual == 3 && contadorParpadeoLargo > parpadeoBaseEnPaso4) {
             practicaParpadeoCompletada = true
@@ -141,7 +143,7 @@ fun TutorialOcularDialog(
                         .padding(22.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    // Encabezado + Omitir
+                    // Encabezado del tutorial y botón para omitir
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -184,7 +186,7 @@ fun TutorialOcularDialog(
                         }
                     }
 
-                    // Indicador de progreso por pasos
+                    // Barra segmentada de avance entre pasos del tutorial
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -248,7 +250,7 @@ fun TutorialOcularDialog(
                         lineHeight = 23.sp.escalar(escala)
                     )
 
-                    // Caja interactiva según el paso actual
+                    // Muestra el bloque interactivo correspondiente al paso activo
                     when (pasoActual) {
                         0 -> {
                             Row(
@@ -280,7 +282,7 @@ fun TutorialOcularDialog(
                         }
 
                         1 -> {
-                            // Práctica en vivo de fijación ocular
+                            // Práctica en vivo de selección mediante fijación ocular
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -337,7 +339,7 @@ fun TutorialOcularDialog(
                         }
 
                         3 -> {
-                            // Práctica en vivo de parpadeo largo
+                            // Práctica en vivo del gesto de parpadeo largo
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -392,7 +394,7 @@ fun TutorialOcularDialog(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    // Botones de navegación (grandes para fácil fijación ocular)
+                    // Botón de calibración rápida mostrado en el último paso
                     if (pasoActual == PASOS_TUTORIAL_OCULAR.lastIndex) {
                         Button(
                             onClick = {
@@ -428,6 +430,7 @@ fun TutorialOcularDialog(
                         }
                     }
 
+                    // Controles de navegación entre pasos del tutorial
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

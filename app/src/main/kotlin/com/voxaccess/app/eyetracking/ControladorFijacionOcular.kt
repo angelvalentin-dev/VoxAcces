@@ -2,10 +2,7 @@ package com.voxaccess.app.eyetracking
 
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Registro central de blancos oculares y máquina de estados para selección por fijación (600–800 ms)
- * con prevención del Toque de Midas (doble confirmación en acciones delicadas).
- */
+// Gestiona el registro de blancos oculares, la fijación y doble confirmación
 class ControladorFijacionOcular(
     private val alCompletarSeleccion: ((BlancoOcular) -> Unit)? = null,
     private val alSolicitarDobleConfirmacion: ((ConfirmacionPendienteOcular) -> Unit)? = null,
@@ -13,8 +10,10 @@ class ControladorFijacionOcular(
     private val alCancelarAccionDelicada: ((ConfirmacionPendienteOcular) -> Unit)? = null
 ) {
 
+    // Mapa concurrente de todos los controles interactivos registrados actualmente
     private val blancos = ConcurrentHashMap<String, BlancoOcular>()
 
+    // Estado interno del blanco enfocado, tiempos y enfriamiento tras activación
     private var idEnfocado: String? = null
     private var inicioFijacionMs: Long = 0L
     private var ultimaVezEnBlancoMs: Long = 0L
@@ -22,8 +21,10 @@ class ControladorFijacionOcular(
     private var idEnfriamiento: String? = null
     private var ultimoActivadoId: String? = null
 
+    // Acción delicada en espera de confirmación adicional del usuario
     private var confirmacionPendiente: ConfirmacionPendienteOcular? = null
 
+    // Registra o actualiza un control seleccionable por fijación ocular
     fun registrarBlanco(blanco: BlancoOcular) {
         if (blanco.rectangulo.esValido) {
             blancos[blanco.id] = blanco
@@ -32,6 +33,7 @@ class ControladorFijacionOcular(
         }
     }
 
+    // Elimina un control registrado y limpia su enfoque si correspondía
     fun eliminarBlanco(id: String) {
         blancos.remove(id)
         if (idEnfocado == id) {
@@ -40,6 +42,7 @@ class ControladorFijacionOcular(
         }
     }
 
+    // Borra todos los controles registrados y reinicia el estado de fijación
     fun limpiarTodosLosBlancos() {
         blancos.clear()
         idEnfocado = null
@@ -47,8 +50,10 @@ class ControladorFijacionOcular(
         confirmacionPendiente = null
     }
 
+    // Devuelve la confirmación delicada pendiente si existe
     fun obtenerConfirmacionPendiente(): ConfirmacionPendienteOcular? = confirmacionPendiente
 
+    // Cancela la confirmación pendiente y notifica al observador correspondiente
     fun cancelarConfirmacionPendiente(): Boolean {
         val pendiente = confirmacionPendiente ?: return false
         confirmacionPendiente = null
@@ -58,9 +63,7 @@ class ControladorFijacionOcular(
         return true
     }
 
-    /**
-     * Confirma la acción delicada pendiente mediante parpadeo largo, comando de voz o pulsador externo.
-     */
+    // Ejecuta la acción delicada pendiente mediante una señal de confirmación válida
     fun confirmarPendiente(fuente: FuenteConfirmacion, ahoraMs: Long = System.currentTimeMillis()): Boolean {
         val pendiente = confirmacionPendiente ?: return false
         confirmacionPendiente = null
@@ -74,10 +77,7 @@ class ControladorFijacionOcular(
         return true
     }
 
-    /**
-     * Permite que un pulsador externo (Interruptores por Cámara / botón hardware / teclado)
-     * confirme una acción delicada pendiente o active de inmediato el control bajo la mirada.
-     */
+    // Confirma una acción pendiente o activa el control enfocado por pulsador
     fun activarPorPulsadorExterno(ahoraMs: Long = System.currentTimeMillis()): Boolean {
         if (confirmacionPendiente != null) {
             return confirmarPendiente(FuenteConfirmacion.PULSADOR_EXTERNO, ahoraMs)
@@ -94,9 +94,7 @@ class ControladorFijacionOcular(
         return true
     }
 
-    /**
-     * Evalúa el punto actual de mirada en píxeles de pantalla y avanza la fijación progresiva.
-     */
+    // Evalúa las coordenadas actuales de mirada y actualiza el progreso de fijación
     fun actualizar(
         xPantallaPx: Float,
         yPantallaPx: Float,
@@ -107,7 +105,7 @@ class ControladorFijacionOcular(
         margenToleranciaPx: Float,
         ahoraMs: Long
     ): EstadoFijacionOcular {
-        // 1. Gestionar confirmación doble pendiente (anti-Toque de Midas)
+        // Gestiona el tiempo restante y disparo de doble confirmación pendiente
         confirmacionPendiente?.let { pendiente ->
             val restante = ConstantesOculares.TIEMPO_LIMITE_DOBLE_CONFIRMACION_MS - (ahoraMs - pendiente.creadaEnMs)
             if (restante <= 0L) {
@@ -124,7 +122,7 @@ class ControladorFijacionOcular(
         }
 
         if (!miradaValida) {
-            // Conservar breve tolerancia por si el usuario solo está parpadeando
+            // Conserva una breve gracia temporal ante parpadeos momentáneos
             if (idEnfocado != null && (ahoraMs - ultimaVezEnBlancoMs) > GRACIA_PERDIDA_BLANCO_MS) {
                 idEnfocado = null
                 inicioFijacionMs = 0L
@@ -132,7 +130,7 @@ class ControladorFijacionOcular(
             return construirEstado(0f)
         }
 
-        // 2. Determinar la capa interactiva superior activa
+        // Selecciona los controles habilitados pertenecientes a la capa activa superior
         val activos = blancos.values.filter { it.habilitado && it.rectangulo.esValido }
         if (activos.isEmpty()) {
             idEnfocado = null
@@ -140,20 +138,19 @@ class ControladorFijacionOcular(
             return construirEstado(0f)
         }
 
-        // Si hay confirmación pendiente, solo se permiten controles de la capa de confirmación (capa >= 3)
+        // Restringe la interacción a la capa de confirmación cuando está abierta
         val capaMinimaPermitida = if (confirmacionPendiente != null) CAPA_CONFIRMACION else 0
         val candidatosPorCapa = activos.filter { it.capa >= capaMinimaPermitida }
         val capaSuperior = candidatosPorCapa.maxOfOrNull { it.capa } ?: return construirEstado(0f)
 
-        // Las capas 1+ son modales/diálogos/confirmación que bloquean los controles de capas inferiores.
-        // En capa 0, todos los controles de la pantalla principal y barra inferior coexisten.
+        // Bloquea controles inferiores cuando existe un modal o diálogo abierto
         val candidatos = if (capaSuperior > 0) {
             candidatosPorCapa.filter { it.capa == capaSuperior }
         } else {
             candidatosPorCapa
         }
 
-        // 3. Hit-testing con tolerancia de error angular (0.5°-1°) y prioridad al blanco más cercano
+        // Evalúa impacto directo o cercanía dentro del margen de tolerancia angular
         val golpeDirecto = candidatos
             .filter { it.rectangulo.contiene(xPantallaPx, yPantallaPx, margenPx = 0f) }
             .minByOrNull { it.rectangulo.ancho * it.rectangulo.alto }
@@ -164,11 +161,11 @@ class ControladorFijacionOcular(
 
         if (blancoDetectado == null) {
             if (idEnfocado != null && (ahoraMs - ultimaVezEnBlancoMs) <= GRACIA_PERDIDA_BLANCO_MS) {
-                // Mantener progreso congelado brevemente ante micro-sacadas o frames ruidosos
+                // Congela brevemente el progreso ante microdesviaciones o lecturas ruidosas
                 val blancoPrevio = candidatos.firstOrNull { it.id == idEnfocado }
                 if (blancoPrevio != null) {
-                    val duracionObj = duracionObjetivo(blancoPrevio, configuracion)
-                    val progreso = ((ultimaVezEnBlancoMs - inicioFijacionMs).toFloat() / duracionObj)
+                    val duracionMeta = duracionObjetivo(blancoPrevio, configuracion)
+                    val progreso = ((ultimaVezEnBlancoMs - inicioFijacionMs).toFloat() / duracionMeta)
                         .coerceIn(0f, 1f)
                     return construirEstado(progreso)
                 }
@@ -178,7 +175,7 @@ class ControladorFijacionOcular(
             return construirEstado(0f)
         }
 
-        // 4. Comprobar enfriamiento tras activar el mismo blanco
+        // Respeta el enfriamiento tras activar recientemente el mismo control
         if (blancoDetectado.id == idEnfriamiento && ahoraMs < enfriamientoHastaMs) {
             return EstadoFijacionOcular(
                 idBlancoEnfocado = blancoDetectado.id,
@@ -201,11 +198,11 @@ class ControladorFijacionOcular(
         val transcurrido = (ahoraMs - inicioFijacionMs).coerceAtLeast(0L)
         val progreso = (transcurrido.toFloat() / duracionObjetivo).coerceIn(0f, 1f)
 
+        // Ejecuta la acción o solicita doble confirmación al completar la fijación
         if (transcurrido >= duracionObjetivo) {
-            // Activación alcanzada
             ultimoActivadoId = blancoDetectado.id
             if (blancoDetectado.esZonaContinua) {
-                // Permite desplazamiento continuo controlado mientras mantiene la mirada
+                // Permite repetición controlada mientras la mirada permanece fija
                 enfriamientoHastaMs = ahoraMs + ENFRIAMIENTO_ZONA_CONTINUA_MS
                 idEnfriamiento = blancoDetectado.id
                 inicioFijacionMs = ahoraMs + ENFRIAMIENTO_ZONA_CONTINUA_MS
@@ -243,14 +240,16 @@ class ControladorFijacionOcular(
         return construirEstado(progreso)
     }
 
+    // Determina el tiempo objetivo de fijación para un blanco específico
     private fun duracionObjetivo(
         blanco: BlancoOcular,
         configuracion: ConfiguracionSeguimientoOcular
     ): Long {
-        val ms = blanco.tiempoFijacionPersonalizadoMs ?: configuracion.tiempoFijacionMs
-        return ms.coerceAtLeast(250).toLong()
+        val milisegundos = blanco.tiempoFijacionPersonalizadoMs ?: configuracion.tiempoFijacionMs
+        return milisegundos.coerceAtLeast(250).toLong()
     }
 
+    // Construye el estado inmutable actual de fijación y confirmación
     private fun construirEstado(progreso: Float): EstadoFijacionOcular {
         val blanco = idEnfocado?.let { blancos[it] }
         return EstadoFijacionOcular(
@@ -263,11 +262,13 @@ class ControladorFijacionOcular(
     }
 
     companion object {
+        // Niveles de prioridad visual para aislar modales y diálogos
         const val CAPA_PRINCIPAL = 0
         const val CAPA_MODAL = 1
         const val CAPA_DIALOGO = 2
         const val CAPA_CONFIRMACION = 3
 
+        // Tiempos internos de tolerancia y enfriamiento entre activaciones
         private const val GRACIA_PERDIDA_BLANCO_MS = 180L
         private const val ENFRIAMIENTO_POST_ACTIVACION_MS = 650L
         private const val ENFRIAMIENTO_ZONA_CONTINUA_MS = 320L

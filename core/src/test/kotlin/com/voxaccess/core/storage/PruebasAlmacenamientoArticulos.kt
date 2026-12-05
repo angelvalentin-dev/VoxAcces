@@ -7,14 +7,17 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class AlmacenamientoArticulosTest {
+// Pruebas unitarias para la persistencia local de artículos en disco
+class PruebasAlmacenamientoArticulos {
 
+    // Carpeta temporal aislada para cada ejecución de prueba
     @get:Rule
-    val tempFolder = TemporaryFolder()
+    val carpetaTemporal = TemporaryFolder()
 
+    // Verifica guardado, recuperación tras reinicio y eliminación individual
     @Test
-    fun testGuardadoYRecuperacionArticulo() {
-        val almacenamiento = AlmacenamientoArticulos(tempFolder.root)
+    fun pruebaGuardadoYRecuperacionArticulo() {
+        val almacenamiento = AlmacenamientoArticulos(carpetaTemporal.root)
 
         val articulo = ArticuloWeb(
             id = "test-123",
@@ -26,8 +29,8 @@ class AlmacenamientoArticulosTest {
 
         almacenamiento.guardar(articulo, "<html><body>HTML Original</body></html>")
 
-        // Simular cierre forzado y recuperación en nueva instancia sin conexión
-        val almacenamientoReiniciado = AlmacenamientoArticulos(tempFolder.root)
+        // Crea una nueva instancia para verificar la recuperación persistente
+        val almacenamientoReiniciado = AlmacenamientoArticulos(carpetaTemporal.root)
 
         val recuperado = almacenamientoReiniciado.obtenerPorId("test-123")
         assertNotNull(recuperado)
@@ -49,9 +52,10 @@ class AlmacenamientoArticulosTest {
         assertNull(almacenamientoReiniciado.obtenerUltimo())
     }
 
+    // Verifica la eliminación completa de todos los artículos almacenados
     @Test
-    fun testEliminarTodosLosArticulosGuardados() {
-        val almacenamiento = AlmacenamientoArticulos(tempFolder.root)
+    fun pruebaEliminarTodosLosArticulosGuardados() {
+        val almacenamiento = AlmacenamientoArticulos(carpetaTemporal.root)
         almacenamiento.guardar(
             ArticuloWeb(id = "a1", urlOriginal = "https://a.com", titulo = "A", textoCompleto = "Texto A"),
             "<html>A</html>"

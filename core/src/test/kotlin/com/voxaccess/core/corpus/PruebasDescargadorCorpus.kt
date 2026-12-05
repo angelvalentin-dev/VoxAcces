@@ -7,8 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-class DescargadorCorpusTest {
+// Pruebas de exactitud del extractor sobre el corpus de artículos web
+class PruebasDescargadorCorpus {
 
+    // Describe un artículo de prueba incluido en el corpus académico
     data class CasoCorpus(
         val id: String,
         val url: String,
@@ -16,6 +18,7 @@ class DescargadorCorpusTest {
         val contieneTablas: Boolean
     )
 
+    // Lista de enlaces de referencia usados para evaluar la extracción
     private val CASOS_CORPUS = listOf(
         CasoCorpus("animalpolitico_taddei_ine", "https://animalpolitico.com/politica/taddei-renuncia-ine-presion-politica-auditorias-contratos", "es", false),
         CasoCorpus("expansion_hecho_en_mexico", "https://expansion.mx/economia/2026/10/26/hecho-en-mexico-reglas-de-origen-t-mec", "es", false),
@@ -36,8 +39,9 @@ class DescargadorCorpusTest {
         CasoCorpus("npr_psychedelics_inflammation", "https://www.npr.org/2026/10/21/nx-s1-6009441/psychedelics-brain-inflammation-immune-system", "en", false)
     )
 
+    // Evalúa la tasa de éxito de extracción sobre los artículos disponibles
     @Test
-    fun testReporteExactitudCorpus() {
+    fun pruebaReporteExactitudCorpus() {
         val descargador = DescargadorHtml(verificarRobots = false)
         val extractor = ExtractorTresCapas()
 
@@ -51,13 +55,13 @@ class DescargadorCorpusTest {
             val html: String = if (archivoCache.exists()) {
                 archivoCache.readText(Charsets.UTF_8)
             } else {
-                when (val res = descargador.descargar(caso.url)) {
+                when (val resultado = descargador.descargar(caso.url)) {
                     is ResultadoDescarga.Exito -> {
-                        archivoCache.writeText(res.html, Charsets.UTF_8)
-                        res.html
+                        archivoCache.writeText(resultado.html, Charsets.UTF_8)
+                        resultado.html
                     }
                     is ResultadoDescarga.Error -> {
-                        println("Aviso: No se pudo descargar ${caso.id}: ${res.mensajeAccesible}")
+                        println("Aviso: No se pudo descargar ${caso.id}: ${resultado.mensajeAccesible}")
                         continue
                     }
                 }
@@ -69,11 +73,12 @@ class DescargadorCorpusTest {
                     exitos++
                 }
                 totalEvaluados++
-            } catch (e: Exception) {
-                println("Falla en extracción de ${caso.id}: ${e.message}")
+            } catch (excepcion: Exception) {
+                println("Falla en extracción de ${caso.id}: ${excepcion.message}")
             }
         }
 
+        // Comprueba la exactitud mínima cuando existen documentos evaluables
         if (totalEvaluados > 0) {
             val tasaExito = (exitos.toDouble() / totalEvaluados.toDouble()) * 100.0
             println("=== Reporte de Exactitud del Extractor en el Corpus ===")

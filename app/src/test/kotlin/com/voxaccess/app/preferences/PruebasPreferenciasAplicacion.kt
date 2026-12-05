@@ -18,15 +18,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-// Pruebas de persistencia para preferencias de accesibilidad, bienvenida y posición de lectura
-class PreferenciasAppTest {
+// Pruebas unitarias de persistencia para preferencias accesibles y oculares
+class PruebasPreferenciasAplicacion {
 
+    // Carpeta temporal aislada para almacenar el archivo de preferencias
     @get:Rule
     val carpetaTemporal = TemporaryFolder()
 
+    // Alcance de corrutinas e instancia bajo prueba de preferencias
     private lateinit var alcancePrueba: CoroutineScope
-    private lateinit var preferencias: PreferenciasApp
+    private lateinit var preferencias: PreferenciasAplicacion
 
+    // Inicializa un almacén DataStore temporal antes de cada prueba
     @Before
     fun configurar() {
         alcancePrueba = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -34,14 +37,16 @@ class PreferenciasAppTest {
             scope = alcancePrueba,
             produceFile = { carpetaTemporal.newFile("voxaccess_test.preferences_pb") }
         )
-        preferencias = PreferenciasApp(almacen)
+        preferencias = PreferenciasAplicacion(almacen)
     }
 
+    // Cancela el alcance de corrutinas al concluir cada prueba
     @After
     fun limpiar() {
         alcancePrueba.cancel()
     }
 
+    // Verifica que los ajustes iniciales coincidan con los valores predeterminados
     @Test
     fun valoresInicialesDeAccesibilidadSonPorDefecto() = runBlocking {
         assertFalse(preferencias.flujoAltoContraste.first())
@@ -50,6 +55,7 @@ class PreferenciasAppTest {
         assertEquals(1.5f, preferencias.flujoVelocidadInicial.first(), 0.001f)
     }
 
+    // Verifica la persistencia de activación y desactivación de alto contraste
     @Test
     fun guardarAltoContrastePersisteEstado() = runBlocking {
         preferencias.guardarAltoContraste(true)
@@ -59,6 +65,7 @@ class PreferenciasAppTest {
         assertFalse(preferencias.flujoAltoContraste.first())
     }
 
+    // Verifica que la escala tipográfica persista y se acote correctamente
     @Test
     fun guardarEscalaTextoPersisteYAcotaValores() = runBlocking {
         preferencias.guardarEscalaTexto(1.5f)
@@ -71,34 +78,37 @@ class PreferenciasAppTest {
         assertEquals(2.0f, preferencias.flujoEscalaTexto.first(), 0.001f)
     }
 
+    // Verifica que la velocidad inicial respete los topes mínimo y máximo
     @Test
     fun guardarVelocidadRespetaLimitesConfigurados() = runBlocking {
         preferencias.guardarVelocidad(0.2f)
-        assertEquals(PreferenciasApp.VELOCIDAD_MINIMA, preferencias.flujoVelocidadInicial.first(), 0.001f)
+        assertEquals(PreferenciasAplicacion.VELOCIDAD_MINIMA, preferencias.flujoVelocidadInicial.first(), 0.001f)
 
         preferencias.guardarVelocidad(4.0f)
-        assertEquals(PreferenciasApp.VELOCIDAD_MAXIMA, preferencias.flujoVelocidadInicial.first(), 0.001f)
+        assertEquals(PreferenciasAplicacion.VELOCIDAD_MAXIMA, preferencias.flujoVelocidadInicial.first(), 0.001f)
 
-        preferencias.guardarVelocidad(PreferenciasApp.VELOCIDAD_POR_DEFECTO)
+        preferencias.guardarVelocidad(PreferenciasAplicacion.VELOCIDAD_POR_DEFECTO)
         assertEquals(1.5f, preferencias.flujoVelocidadInicial.first(), 0.001f)
     }
 
+    // Verifica el guardado y borrado de bienvenida y posición lectora
     @Test
     fun guardarBienvenidaYPosicionLecturaPersistenCorrectamente() = runBlocking {
         preferencias.guardarBienvenidaVista(true)
         assertTrue(preferencias.flujoBienvenidaVista.first())
 
         preferencias.guardarPosicionLectura("art-42", 7)
-        val pos = preferencias.flujoPosicionLectura.first()
-        assertEquals("art-42", pos.articuloId)
-        assertEquals(7, pos.indiceOracion)
+        val posicion = preferencias.flujoPosicionLectura.first()
+        assertEquals("art-42", posicion.articuloId)
+        assertEquals(7, posicion.indiceOracion)
 
         preferencias.limpiarPosicionLectura()
-        val posLimpia = preferencias.flujoPosicionLectura.first()
-        assertEquals("", posLimpia.articuloId)
-        assertEquals(0, posLimpia.indiceOracion)
+        val posicionLimpia = preferencias.flujoPosicionLectura.first()
+        assertEquals("", posicionLimpia.articuloId)
+        assertEquals(0, posicionLimpia.indiceOracion)
     }
 
+    // Verifica persistencia, acotado y restablecimiento de la configuración ocular
     @Test
     fun configuracionOcularPersisteYAcotaTiempoDeFijacionYCalibracion() = runBlocking {
         val inicial = preferencias.flujoConfiguracionOcular.first()
@@ -109,17 +119,18 @@ class PreferenciasAppTest {
         assertFalse(preferencias.flujoTutorialOcularVisto.first())
 
         preferencias.guardarSeguimientoOcularActivo(true)
-        preferencias.guardarTiempoFijacionOcular(950) // debe acotarse a 800 ms
+        // Acota un valor superior al máximo permitido de fijación
+        preferencias.guardarTiempoFijacionOcular(950)
         preferencias.guardarPausaAutomaticaMirada(false)
         preferencias.guardarDobleConfirmacionOcular(false)
         preferencias.guardarSensibilidadOcular(1.4f)
         preferencias.guardarTutorialOcularVisto(true)
         preferencias.guardarCalibracionOcular(
             CalibracionOcular(
-                minX = -0.25f,
-                maxX = 0.25f,
-                minY = -0.20f,
-                maxY = 0.20f,
+                minimoX = -0.25f,
+                maximoX = 0.25f,
+                minimoY = -0.20f,
+                maximoY = 0.20f,
                 centroX = 0.01f,
                 centroY = -0.02f,
                 calibrado = true
@@ -135,7 +146,8 @@ class PreferenciasAppTest {
         assertTrue(actualizada.calibracion.calibrado)
         assertTrue(preferencias.flujoTutorialOcularVisto.first())
 
-        preferencias.guardarTiempoFijacionOcular(200) // debe acotarse a 600 ms
+        // Acota un valor inferior al mínimo permitido de fijación
+        preferencias.guardarTiempoFijacionOcular(200)
         assertEquals(
             ConstantesOculares.TIEMPO_FIJACION_MINIMO_MS,
             preferencias.flujoConfiguracionOcular.first().tiempoFijacionMs

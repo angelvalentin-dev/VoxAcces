@@ -16,7 +16,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PauseCircleOutline
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -52,10 +51,7 @@ import com.voxaccess.app.eyetracking.RectanguloPantalla
 import com.voxaccess.app.ui.theme.TemaVox
 import com.voxaccess.app.ui.theme.escalar
 
-/**
- * Contexto compartido en toda la jerarquía Compose (incluyendo modales y diálogos)
- * para registrar blancos oculares y dibujar el progreso de fijación.
- */
+// Comparte estado ocular y coordinador en toda la jerarquía Compose
 @Stable
 data class ContextoOcularUI(
     val coordinador: CoordinadorSeguimientoOcular,
@@ -67,13 +63,10 @@ data class ContextoOcularUI(
     val calibrando: Boolean
 )
 
+// Proveedor local del contexto ocular activo para cualquier componente
 val LocalContextoOcular = compositionLocalOf<ContextoOcularUI?> { null }
 
-/**
- * Convierte cualquier control de VoxAccess en un blanco seleccionable por fijación ocular (600–800 ms),
- * usando coordenadas absolutas de pantalla para funcionar de forma exacta tanto en la pantalla principal
- * como dentro de ModalBottomSheet y Dialog.
- */
+// Registra un control Compose como blanco seleccionable por fijación ocular
 fun Modifier.blancoOcular(
     id: String,
     etiqueta: String,
@@ -97,9 +90,9 @@ fun Modifier.blancoOcular(
     }
 
     val ubicacionVentana = remember { IntArray(2) }
-    var ultimoRect by remember(id) { mutableStateOf<RectanguloPantalla?>(null) }
+    var ultimoRectangulo by remember(id) { mutableStateOf<RectanguloPantalla?>(null) }
 
-    // Actualizar registro cuando cambian propiedades sin depender de un re-layout
+    // Sincroniza cambios de propiedades del blanco sin esperar nuevo posicionamiento
     LaunchedEffect(
         id,
         etiqueta,
@@ -109,15 +102,15 @@ fun Modifier.blancoOcular(
         descripcionConfirmacion,
         esZonaContinua,
         tiempoFijacionPersonalizadoMs,
-        ultimoRect
+        ultimoRectangulo
     ) {
-        val rect = ultimoRect ?: return@LaunchedEffect
-        if (habilitado && rect.esValido) {
+        val rectangulo = ultimoRectangulo ?: return@LaunchedEffect
+        if (habilitado && rectangulo.esValido) {
             contextoOcular.coordinador.controladorFijacion.registrarBlanco(
                 BlancoOcular(
                     id = id,
                     etiqueta = etiqueta,
-                    rectangulo = rect,
+                    rectangulo = rectangulo,
                     capa = capa,
                     habilitado = true,
                     requiereDobleConfirmacion = requiereDobleConfirmacion,
@@ -132,6 +125,7 @@ fun Modifier.blancoOcular(
         }
     }
 
+    // Retira el blanco ocular del registro al desmontarse el control
     DisposableEffect(id, contextoOcular.coordinador) {
         onDispose {
             contextoOcular.coordinador.controladorFijacion.eliminarBlanco(id)
@@ -147,19 +141,19 @@ fun Modifier.blancoOcular(
             if (!coordenadas.isAttached) return@onGloballyPositioned
             vista.getLocationOnScreen(ubicacionVentana)
             val limites = coordenadas.boundsInWindow()
-            val rect = RectanguloPantalla(
+            val rectangulo = RectanguloPantalla(
                 izquierda = limites.left + ubicacionVentana[0],
                 arriba = limites.top + ubicacionVentana[1],
                 derecha = limites.right + ubicacionVentana[0],
                 abajo = limites.bottom + ubicacionVentana[1]
             )
-            ultimoRect = rect
-            if (habilitadoActualizado && rect.esValido) {
+            ultimoRectangulo = rectangulo
+            if (habilitadoActualizado && rectangulo.esValido) {
                 contextoOcular.coordinador.controladorFijacion.registrarBlanco(
                     BlancoOcular(
                         id = id,
                         etiqueta = etiqueta,
-                        rectangulo = rect,
+                        rectangulo = rectangulo,
                         capa = capa,
                         habilitado = true,
                         requiereDobleConfirmacion = requiereDobleConfirmacion,
@@ -177,7 +171,7 @@ fun Modifier.blancoOcular(
             drawContent()
             if (enfocado && habilitado) {
                 val radioPx = radioEsquina.toPx()
-                // Sutil velo y borde iluminado con barra inferior de progreso de fijación
+                // Dibuja borde iluminado y barra inferior de progreso de fijación
                 drawRoundRect(
                     color = colorResaltado.copy(alpha = 0.16f + 0.16f * progreso),
                     cornerRadius = CornerRadius(radioPx, radioPx)
@@ -200,10 +194,7 @@ fun Modifier.blancoOcular(
         }
 }
 
-/**
- * Dibuja el puntero ocular (punto central + anillo de progreso radial de fijación)
- * alineado con coordenadas absolutas de pantalla dentro de la ventana actual.
- */
+// Dibuja el puntero ocular y su anillo radial sobre la ventana actual
 @Composable
 fun CapaCursorOcular(
     modificador: Modifier = Modifier
@@ -247,14 +238,14 @@ fun CapaCursorOcular(
         val progreso = fijacion.progresoFijacion.coerceIn(0f, 1f)
         val colorAnillo = if (progreso > 0f) colores.secundario else colores.primario
 
-        // Halo de contraste para legibilidad sobre cualquier fondo (WCAG AAA)
+        // Halo oscuro de alto contraste para visibilidad sobre cualquier fondo
         drawCircle(
             color = Color.Black.copy(alpha = 0.55f),
             radius = radioExterior + 4.dp.toPx(),
             center = Offset(xLocal, yLocal)
         )
 
-        // Anillo base
+        // Anillo exterior base del puntero ocular
         drawCircle(
             color = Color.White.copy(alpha = 0.85f),
             radius = radioExterior,
@@ -262,7 +253,7 @@ fun CapaCursorOcular(
             style = Stroke(width = 2.5.dp.toPx())
         )
 
-        // Arco progresivo de fijación (0° a 360°)
+        // Arco radial proporcional al progreso actual de fijación
         if (progreso > 0.01f) {
             drawArc(
                 color = colorAnillo,
@@ -275,7 +266,7 @@ fun CapaCursorOcular(
             )
         }
 
-        // Punto central de mira
+        // Punto central que cambia de color al detectar ojos cerrados
         drawCircle(
             color = if (mirada.ojosCerrados) colores.primario else Color.White,
             radius = radioCentro,
@@ -284,10 +275,7 @@ fun CapaCursorOcular(
     }
 }
 
-/**
- * Barra compacta superior visible cuando el seguimiento ocular está encendido.
- * Informa el estado local de la cámara/atención y ofrece accesos rápidos sin manos.
- */
+// Muestra la barra superior de estado ocular y accesos rápidos sin manos
 @Composable
 fun BarraEstadoOcular(
     pausadoPorMirada: Boolean,
@@ -350,7 +338,7 @@ fun BarraEstadoOcular(
         )
 
         if (estadoMotor == EstadoMotorOcular.SIN_PERMISO) {
-            ChipAccionBarraOcular(
+            BotonCompactoBarraOcular(
                 id = "ocular_barra_permiso",
                 etiqueta = "Permitir",
                 icono = Icons.Default.Visibility,
@@ -358,21 +346,21 @@ fun BarraEstadoOcular(
                 alActivar = alSolicitarPermisoCamara
             )
         } else {
-            ChipAccionBarraOcular(
+            BotonCompactoBarraOcular(
                 id = "ocular_barra_pausa",
                 etiqueta = if (cursorPausado) "Reanudar" else "Pausar",
                 icono = if (cursorPausado) Icons.Default.PlayCircleOutline else Icons.Default.PauseCircleOutline,
                 resaltado = cursorPausado,
                 alActivar = alAlternarPausaCursor
             )
-            ChipAccionBarraOcular(
+            BotonCompactoBarraOcular(
                 id = "ocular_barra_calibrar",
                 etiqueta = "Calibrar",
                 icono = Icons.Default.CenterFocusStrong,
                 resaltado = false,
                 alActivar = alAbrirCalibracion
             )
-            ChipAccionBarraOcular(
+            BotonCompactoBarraOcular(
                 id = "ocular_barra_guia",
                 etiqueta = "Guía",
                 icono = Icons.Default.HelpOutline,
@@ -383,8 +371,9 @@ fun BarraEstadoOcular(
     }
 }
 
+// Dibuja un botón compacto de acción en la barra superior ocular
 @Composable
-private fun ChipAccionBarraOcular(
+private fun BotonCompactoBarraOcular(
     id: String,
     etiqueta: String,
     icono: androidx.compose.ui.graphics.vector.ImageVector,
@@ -436,10 +425,7 @@ private fun ChipAccionBarraOcular(
     }
 }
 
-/**
- * Controles grandes y accesibles para desplazarse hacia arriba o abajo en listas y pantallas
- * desplazables completamente sin manos (con repetición continua al mantener la mirada).
- */
+// Muestra botones amplios para desplazar listas y pantallas con la mirada
 @Composable
 fun ControlesDesplazamientoOcular(
     prefijoId: String,
@@ -453,7 +439,6 @@ fun ControlesDesplazamientoOcular(
     val contextoOcular = LocalContextoOcular.current ?: return
     if (!contextoOcular.activo) return
 
-    val colores = TemaVox.colores
     val escalaBarra = TemaVox.escalaBarra
 
     Row(
@@ -485,6 +470,7 @@ fun ControlesDesplazamientoOcular(
     }
 }
 
+// Dibuja un botón continuo de desplazamiento vertical operable por mirada
 @Composable
 private fun BotonDesplazamientoOcular(
     id: String,

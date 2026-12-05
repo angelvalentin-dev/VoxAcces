@@ -9,42 +9,46 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * Orquestador principal del seguimiento ocular en VoxAccess.
- * Conecta MediaPipe Face Landmarker (cámara frontal local) con el estimador de mirada,
- * la selección por fijación (600–800 ms), la doble confirmación anti-Toque de Midas,
- * el feedback háptico/sonoro y la compatibilidad con pulsadores externos.
- */
+// Orquesta cámara local, estimación de mirada, fijación y retroalimentación multisensorial
 class CoordinadorSeguimientoOcular(
     contexto: Context,
     private val gestorHaptico: GestorHaptico
 ) {
 
+    // Componentes internos para hilo principal, cálculo ocular y avisos sonoros
     private val manejadorPrincipal = Handler(Looper.getMainLooper())
     private val estimador = EstimadorMirada()
     private val sonido = GestorSonidoOcular()
 
+    // Flujo observable con el estado operativo del motor de cámara
     private val _estadoMotor = MutableStateFlow(EstadoMotorOcular.INACTIVO)
     val estadoMotor: StateFlow<EstadoMotorOcular> = _estadoMotor.asStateFlow()
 
+    // Flujo observable con el último error reportado por el motor
     private val _errorMotor = MutableStateFlow<String?>(null)
     val errorMotor: StateFlow<String?> = _errorMotor.asStateFlow()
 
+    // Flujo observable con la posición actual de mirada y atención
     private val _estadoMirada = MutableStateFlow(EstadoMirada())
     val estadoMirada: StateFlow<EstadoMirada> = _estadoMirada.asStateFlow()
 
+    // Flujo observable con el progreso de fijación sobre controles activos
     private val _estadoFijacion = MutableStateFlow(EstadoFijacionOcular())
     val estadoFijacion: StateFlow<EstadoFijacionOcular> = _estadoFijacion.asStateFlow()
 
+    // Flujo observable que indica si el cursor ocular está en pausa
     private val _pausadoTemporalmente = MutableStateFlow(false)
     val pausadoTemporalmente: StateFlow<Boolean> = _pausadoTemporalmente.asStateFlow()
 
+    // Flujo observable que indica si está abierto el asistente de calibración
     private val _calibracionEnCurso = MutableStateFlow(false)
     val calibracionEnCurso: StateFlow<Boolean> = _calibracionEnCurso.asStateFlow()
 
+    // Contador incremental de parpadeos largos detectados para prácticas interactivas
     private val _contadorParpadeoLargo = MutableStateFlow(0)
     val contadorParpadeoLargo: StateFlow<Int> = _contadorParpadeoLargo.asStateFlow()
 
+    // Configuración vigente y dimensiones físicas actuales de la pantalla
     @Volatile
     private var configuracionActual = ConfiguracionSeguimientoOcular()
 
@@ -57,6 +61,7 @@ class CoordinadorSeguimientoOcular(
     @Volatile
     private var margenToleranciaPx = 36f
 
+    // Controlador de blancos oculares conectado a retroalimentación háptica y sonora
     val controladorFijacion: ControladorFijacionOcular = ControladorFijacionOcular(
         alCompletarSeleccion = { blanco ->
             if (blanco.esZonaContinua) {
@@ -80,6 +85,7 @@ class CoordinadorSeguimientoOcular(
         }
     )
 
+    // Motor de cámara frontal que alimenta muestras faciales al estimador
     private val motorCamara = MotorCamaraOcular(
         contexto = contexto.applicationContext,
         alRecibirMuestra = { muestra -> procesarMuestra(muestra) },
@@ -89,12 +95,15 @@ class CoordinadorSeguimientoOcular(
         }
     )
 
+    // Verifica si la aplicación cuenta con permiso de cámara frontal
     fun tienePermisoCamara(): Boolean = motorCamara.tienePermisoCamara()
 
+    // Aplica en tiempo real una nueva configuración de seguimiento ocular
     fun actualizarConfiguracion(configuracion: ConfiguracionSeguimientoOcular) {
         configuracionActual = configuracion
     }
 
+    // Actualiza las dimensiones de pantalla y el margen de tolerancia
     fun actualizarDimensionesPantalla(anchoPx: Float, altoPx: Float, margenPx: Float) {
         if (anchoPx > 10f && altoPx > 10f) {
             anchoPantallaPx = anchoPx
@@ -103,12 +112,14 @@ class CoordinadorSeguimientoOcular(
         }
     }
 
+    // Reinicia el estimador y arranca la cámara vinculada al ciclo de vida
     fun iniciar(propietarioCicloVida: LifecycleOwner) {
         estimador.reiniciar()
         _pausadoTemporalmente.value = false
         motorCamara.iniciar(propietarioCicloVida)
     }
 
+    // Detiene la cámara y limpia el estado de mirada y fijación
     fun detener() {
         motorCamara.detener()
         estimador.reiniciar()
@@ -117,6 +128,7 @@ class CoordinadorSeguimientoOcular(
         _estadoFijacion.value = EstadoFijacionOcular()
     }
 
+    // Marca si la calibración está activa suspendiendo selecciones sobre controles
     fun establecerCalibracionEnCurso(enCurso: Boolean) {
         _calibracionEnCurso.value = enCurso
         if (enCurso) {
@@ -125,6 +137,7 @@ class CoordinadorSeguimientoOcular(
         }
     }
 
+    // Alterna la pausa temporal del puntero ocular sin apagar la cámara
     fun alternarPausaTemporal() {
         val nuevo = !_pausadoTemporalmente.value
         _pausadoTemporalmente.value = nuevo
@@ -134,11 +147,13 @@ class CoordinadorSeguimientoOcular(
         }
     }
 
+    // Emite vibración y tono al completar un punto de calibración
     fun reproducirSonidoCalibracion() {
         gestorHaptico.vibrarCambioOracion()
         sonido.reproducirPuntoCalibracion()
     }
 
+    // Confirma la acción delicada pendiente mediante la fuente recibida
     fun confirmarAccionPendiente(fuente: FuenteConfirmacion): Boolean {
         val ejecutado = controladorFijacion.confirmarPendiente(fuente)
         if (ejecutado) {
@@ -147,6 +162,7 @@ class CoordinadorSeguimientoOcular(
         return ejecutado
     }
 
+    // Cancela la acción delicada pendiente y limpia el estado observable
     fun cancelarConfirmacionPendiente(): Boolean {
         val cancelado = controladorFijacion.cancelarConfirmacionPendiente()
         if (cancelado) {
@@ -155,6 +171,7 @@ class CoordinadorSeguimientoOcular(
         return cancelado
     }
 
+    // Procesa pulsaciones externas para reanudar cursor, confirmar o activar controles
     fun manejarPulsadorExterno(): Boolean {
         if (!configuracionActual.activo || _calibracionEnCurso.value) return false
         if (_pausadoTemporalmente.value) {
@@ -173,10 +190,7 @@ class CoordinadorSeguimientoOcular(
         return resultado
     }
 
-    /**
-     * Evalúa una frase dictada por voz durante una doble confirmación.
-     * Devuelve true si la frase confirmó o canceló la acción pendiente.
-     */
+    // Evalúa una frase dictada para confirmar o cancelar acciones delicadas
     fun procesarComandoVozConfirmacion(frase: String): Boolean {
         if (controladorFijacion.obtenerConfirmacionPendiente() == null) return false
         val normalizada = frase.trim().lowercase()
@@ -194,19 +208,20 @@ class CoordinadorSeguimientoOcular(
         }
     }
 
+    // Transforma cada muestra facial en estado de mirada y avance de fijación
     private fun procesarMuestra(muestra: MuestraFacial) {
-        val config = configuracionActual
+        val configuracion = configuracionActual
         val mirada = estimador.procesar(
             muestra = muestra,
-            calibracion = config.calibracion,
-            sensibilidad = config.sensibilidad
+            calibracion = configuracion.calibracion,
+            sensibilidad = configuracion.sensibilidad
         )
         _estadoMirada.value = mirada
 
         if (mirada.parpadeoLargoReciente) {
             _contadorParpadeoLargo.value = _contadorParpadeoLargo.value + 1
-            // Permitir reanudar sin manos si el cursor estaba en pausa temporal
-            if (config.activo && !_calibracionEnCurso.value && _pausadoTemporalmente.value) {
+            // Reanuda el cursor sin manos si estaba pausado temporalmente
+            if (configuracion.activo && !_calibracionEnCurso.value && _pausadoTemporalmente.value) {
                 _pausadoTemporalmente.value = false
                 gestorHaptico.vibrarToqueLigero()
                 sonido.reproducirSeleccion()
@@ -214,31 +229,32 @@ class CoordinadorSeguimientoOcular(
             }
         }
 
-        if (!config.activo || _calibracionEnCurso.value) return
+        if (!configuracion.activo || _calibracionEnCurso.value) return
 
-        // Si el cursor está pausado temporalmente, solo permitir fijación sobre el botón de reanudar cursor
+        // Deshabilita la fijación mientras el cursor está en pausa temporal
         val miradaActivaParaFijacion = mirada.rostroDetectado && !mirada.ojosCerrados && !_pausadoTemporalmente.value
 
         val xPx = mirada.xNormalizada * anchoPantallaPx
         val yPx = mirada.yNormalizada * altoPantallaPx
         val ahora = System.currentTimeMillis()
 
-        // Ejecutar evaluación y acciones Compose siempre en el hilo principal
+        // Evalúa blancos y dispara acciones de interfaz en el hilo principal
         manejadorPrincipal.post {
-            val estadoFij = controladorFijacion.actualizar(
+            val estadoFijacionActual = controladorFijacion.actualizar(
                 xPantallaPx = xPx,
                 yPantallaPx = yPx,
                 miradaValida = miradaActivaParaFijacion,
                 progresoParpadeoLargo = mirada.progresoParpadeoLargo,
                 parpadeoLargoDetectado = mirada.parpadeoLargoReciente,
-                configuracion = config,
+                configuracion = configuracion,
                 margenToleranciaPx = margenToleranciaPx,
                 ahoraMs = ahora
             )
-            _estadoFijacion.value = estadoFij
+            _estadoFijacion.value = estadoFijacionActual
         }
     }
 
+    // Detiene el seguimiento ocular y libera el generador de tonos
     fun liberar() {
         detener()
         sonido.liberar()

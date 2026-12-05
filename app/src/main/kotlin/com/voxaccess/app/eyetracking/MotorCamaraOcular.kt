@@ -21,23 +21,23 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Motor de visión por computadora 100% local con CameraX + MediaPipe Face Landmarker.
- * Procesa exclusivamente frames en memoria de la cámara frontal sin grabar ni transmitir video.
- */
+// Motor local de visión con cámara frontal y detección facial MediaPipe
 class MotorCamaraOcular(
     private val contexto: Context,
     private val alRecibirMuestra: (MuestraFacial) -> Unit,
     private val alCambiarEstadoMotor: (EstadoMotorOcular, String?) -> Unit
 ) {
 
+    // Recursos activos del hilo de análisis, proveedor de cámara y detector
     private var ejecutorAnalisis: ExecutorService? = null
     private var proveedorCamara: ProcessCameraProvider? = null
     private var detectorFacial: FaceLandmarker? = null
 
+    // Banderas atómicas para controlar ejecución y evitar solapamiento de fotogramas
     private val activo = AtomicBoolean(false)
-    private val frameEnCurso = AtomicBoolean(false)
+    private val fotogramaEnCurso = AtomicBoolean(false)
 
+    // Comprueba si la aplicación dispone del permiso de cámara frontal
     fun tienePermisoCamara(): Boolean {
         return ContextCompat.checkSelfPermission(
             contexto,
@@ -45,6 +45,7 @@ class MotorCamaraOcular(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    // Inicializa el detector facial y enlaza la cámara al ciclo de vida
     fun iniciar(propietarioCicloVida: LifecycleOwner) {
         if (!tienePermisoCamara()) {
             alCambiarEstadoMotor(
@@ -73,9 +74,10 @@ class MotorCamaraOcular(
         }
     }
 
+    // Libera la cámara, cierra el detector facial y detiene el hilo auxiliar
     fun detener() {
         if (!activo.getAndSet(false)) return
-        frameEnCurso.set(false)
+        fotogramaEnCurso.set(false)
 
         ContextCompat.getMainExecutor(contexto).execute {
             runCatching { proveedorCamara?.unbindAll() }
@@ -93,6 +95,7 @@ class MotorCamaraOcular(
         alCambiarEstadoMotor(EstadoMotorOcular.INACTIVO, null)
     }
 
+    // Carga el modelo local de puntos faciales en modo de flujo continuo
     private fun inicializarDetectorFacial(): Boolean {
         return try {
             val opcionesBase = BaseOptions.builder()
@@ -108,12 +111,12 @@ class MotorCamaraOcular(
                 .setMinTrackingConfidence(0.45f)
                 .setOutputFaceBlendshapes(true)
                 .setResultListener { resultado, _ ->
-                    frameEnCurso.set(false)
+                    fotogramaEnCurso.set(false)
                     if (!activo.get()) return@setResultListener
                     procesarResultadoMediaPipe(resultado)
                 }
                 .setErrorListener { error ->
-                    frameEnCurso.set(false)
+                    fotogramaEnCurso.set(false)
                     if (!activo.get()) return@setErrorListener
                     alCambiarEstadoMotor(
                         EstadoMotorOcular.ERROR,
@@ -134,6 +137,7 @@ class MotorCamaraOcular(
         }
     }
 
+    // Configura CameraX para analizar fotogramas de la cámara frontal en memoria
     private fun vincularCamaraFrontal(
         propietarioCicloVida: LifecycleOwner,
         ejecutor: ExecutorService
@@ -150,8 +154,8 @@ class MotorCamaraOcular(
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .build()
 
-                analisis.setAnalyzer(ejecutor) { imagenProxy ->
-                    analizarFrame(imagenProxy)
+                analisis.setAnalyzer(ejecutor) { imagenCamara ->
+                    analizarFotograma(imagenCamara)
                 }
 
                 val selectorFrontal = if (proveedor.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA)) {
@@ -173,48 +177,51 @@ class MotorCamaraOcular(
         }, ContextCompat.getMainExecutor(contexto))
     }
 
-    private fun analizarFrame(imagenProxy: ImageProxy) {
+    // Convierte cada fotograma entrante, lo orienta y lo envía al detector
+    private fun analizarFotograma(imagenCamara: ImageProxy) {
         val detector = detectorFacial
-        if (!activo.get() || detector == null || !frameEnCurso.compareAndSet(false, true)) {
-            imagenProxy.close()
+        if (!activo.get() || detector == null || !fotogramaEnCurso.compareAndSet(false, true)) {
+            imagenCamara.close()
             return
         }
 
         try {
-            val bitmapBase = imagenProxy.toBitmap()
-            val rotacion = imagenProxy.imageInfo.rotationDegrees
-            val bitmapOrientado = orientarYEspejearFrontal(bitmapBase, rotacion)
-            if (bitmapOrientado !== bitmapBase) {
-                bitmapBase.recycle()
+            val mapaBitsBase = imagenCamara.toBitmap()
+            val rotacion = imagenCamara.imageInfo.rotationDegrees
+            val mapaBitsOrientado = orientarYEspejearFrontal(mapaBitsBase, rotacion)
+            if (mapaBitsOrientado !== mapaBitsBase) {
+                mapaBitsBase.recycle()
             }
 
-            val imagenMp = BitmapImageBuilder(bitmapOrientado).build()
+            val imagenMediaPipe = BitmapImageBuilder(mapaBitsOrientado).build()
             val marcaTiempo = SystemClock.uptimeMillis()
-            detector.detectAsync(imagenMp, marcaTiempo)
+            detector.detectAsync(imagenMediaPipe, marcaTiempo)
         } catch (_: Exception) {
-            frameEnCurso.set(false)
+            fotogramaEnCurso.set(false)
         } finally {
-            imagenProxy.close()
+            imagenCamara.close()
         }
     }
 
+    // Rota, espejea horizontalmente y reduce el mapa de bits para inferencia ágil
     private fun orientarYEspejearFrontal(origen: Bitmap, rotacionGrados: Int): Bitmap {
         val matriz = Matrix().apply {
             if (rotacionGrados != 0) {
                 postRotate(rotacionGrados.toFloat())
             }
-            // Espejo horizontal natural de cámara frontal (mirar a la izquierda -> cursor a la izquierda)
+            // Espejea horizontalmente para alinear el movimiento ocular con la pantalla
             postScale(-1f, 1f)
         }
-        // Reducir resolución para inferencia rápida (~25-30 FPS con bajo consumo de batería)
-        val anchoMax = 320f
-        val escala = (anchoMax / maxOf(origen.width, origen.height).coerceAtLeast(1)).coerceAtMost(1f)
+        // Reduce la resolución para agilizar la detección y ahorrar batería
+        val anchoMaximo = 320f
+        val escala = (anchoMaximo / maxOf(origen.width, origen.height).coerceAtLeast(1)).coerceAtMost(1f)
         if (escala < 1f) {
             matriz.postScale(escala, escala)
         }
         return Bitmap.createBitmap(origen, 0, 0, origen.width, origen.height, matriz, true)
     }
 
+    // Extrae iris, gestos oculares, orientación de cabeza y cierre de párpados
     private fun procesarResultadoMediaPipe(resultado: FaceLandmarkerResult) {
         val ahora = SystemClock.uptimeMillis()
         val rostros = resultado.faceLandmarks()
@@ -227,53 +234,53 @@ class MotorCamaraOcular(
         alCambiarEstadoMotor(EstadoMotorOcular.ROSTRO_DETECTADO, null)
         val puntos = rostros[0]
 
-        // 1. Extraer blendshapes de MediaPipe (ojos y parpadeo)
-        val mapaBlend = HashMap<String, Float>(64)
+        // Extrae las puntuaciones de gestos faciales entregadas por MediaPipe
+        val mapaGestos = HashMap<String, Float>(64)
         resultado.faceBlendshapes().ifPresent { listas ->
             if (listas.isNotEmpty()) {
                 listas[0].forEach { categoria ->
-                    mapaBlend[categoria.categoryName()] = categoria.score()
+                    mapaGestos[categoria.categoryName()] = categoria.score()
                 }
             }
         }
 
-        val cierreIzq = mapaBlend["eyeBlinkLeft"] ?: calcularCierrePorLandmarks(puntos, esIzquierdo = true)
-        val cierreDer = mapaBlend["eyeBlinkRight"] ?: calcularCierrePorLandmarks(puntos, esIzquierdo = false)
+        val cierreIzq = mapaGestos["eyeBlinkLeft"] ?: calcularCierrePorPuntosFaciales(puntos, esIzquierdo = true)
+        val cierreDer = mapaGestos["eyeBlinkRight"] ?: calcularCierrePorPuntosFaciales(puntos, esIzquierdo = false)
 
-        // Blendshapes de dirección de mirada (en imagen espejeada)
-        val mirarIzq = ((mapaBlend["eyeLookOutLeft"] ?: 0f) + (mapaBlend["eyeLookInRight"] ?: 0f)) * 0.5f
-        val mirarDer = ((mapaBlend["eyeLookInLeft"] ?: 0f) + (mapaBlend["eyeLookOutRight"] ?: 0f)) * 0.5f
-        val mirarArriba = ((mapaBlend["eyeLookUpLeft"] ?: 0f) + (mapaBlend["eyeLookUpRight"] ?: 0f)) * 0.5f
-        val mirarAbajo = ((mapaBlend["eyeLookDownLeft"] ?: 0f) + (mapaBlend["eyeLookDownRight"] ?: 0f)) * 0.5f
+        // Combina los gestos de dirección ocular sobre la imagen espejeada
+        val mirarIzq = ((mapaGestos["eyeLookOutLeft"] ?: 0f) + (mapaGestos["eyeLookInRight"] ?: 0f)) * 0.5f
+        val mirarDer = ((mapaGestos["eyeLookInLeft"] ?: 0f) + (mapaGestos["eyeLookOutRight"] ?: 0f)) * 0.5f
+        val mirarArriba = ((mapaGestos["eyeLookUpLeft"] ?: 0f) + (mapaGestos["eyeLookUpRight"] ?: 0f)) * 0.5f
+        val mirarAbajo = ((mapaGestos["eyeLookDownLeft"] ?: 0f) + (mapaGestos["eyeLookDownRight"] ?: 0f)) * 0.5f
 
-        val blendMiradaX = (mirarDer - mirarIzq).coerceIn(-1f, 1f)
-        val blendMiradaY = (mirarAbajo - mirarArriba).coerceIn(-1f, 1f)
+        val gestoMiradaX = (mirarDer - mirarIzq).coerceIn(-1f, 1f)
+        val gestoMiradaY = (mirarAbajo - mirarArriba).coerceIn(-1f, 1f)
 
-        // 2. Posición relativa del iris respecto a las comisuras y párpados (landmarks 468..477)
+        // Calcula la posición relativa del iris dentro de cada órbita ocular
         var irisX = 0f
         var irisY = 0f
         if (puntos.size >= 478) {
-            val izq = calcularRatioIris(
+            val izq = calcularProporcionIris(
                 irisX = puntos[468].x(),
                 irisY = puntos[468].y(),
-                extX = puntos[33].x(),
-                intX = puntos[133].x(),
-                supY = puntos[159].y(),
-                infY = puntos[145].y()
+                externoX = puntos[33].x(),
+                internoX = puntos[133].x(),
+                superiorY = puntos[159].y(),
+                inferiorY = puntos[145].y()
             )
-            val der = calcularRatioIris(
+            val der = calcularProporcionIris(
                 irisX = puntos[473].x(),
                 irisY = puntos[473].y(),
-                extX = puntos[362].x(),
-                intX = puntos[263].x(),
-                supY = puntos[386].y(),
-                infY = puntos[374].y()
+                externoX = puntos[362].x(),
+                internoX = puntos[263].x(),
+                superiorY = puntos[386].y(),
+                inferiorY = puntos[374].y()
             )
             irisX = ((izq.first + der.first) * 0.5f).coerceIn(-1f, 1f)
             irisY = ((izq.second + der.second) * 0.5f).coerceIn(-1f, 1f)
         }
 
-        // 3. Estimación robusta de orientación de cabeza (yaw y pitch) usando nariz, mejillas, frente y mentón
+        // Estima giro horizontal e inclinación vertical de la cabeza
         val nariz = puntos[1]
         val bordeIzq = puntos[234]
         val bordeDer = puntos[454]
@@ -286,7 +293,7 @@ class MotorCamaraOcular(
 
         val altoRostro = kotlin.math.abs(menton.y() - frente.y()).coerceAtLeast(0.05f)
         val centroCaraY = (frente.y() + menton.y()) * 0.5f
-        // La nariz en postura neutra se ubica ligeramente abajo del centro geométrico (offset ~0.04)
+        // Compensa el ligero desplazamiento vertical natural de la nariz
         val giroCabezaY = ((((nariz.y() - centroCaraY) / (altoRostro * 0.5f)) - 0.04f) * 1.65f).coerceIn(-1f, 1f)
 
         alRecibirMuestra(
@@ -295,8 +302,8 @@ class MotorCamaraOcular(
                 rostroDetectado = true,
                 irisX = irisX,
                 irisY = irisY,
-                blendMiradaX = blendMiradaX,
-                blendMiradaY = blendMiradaY,
+                gestoMiradaX = gestoMiradaX,
+                gestoMiradaY = gestoMiradaY,
                 giroCabezaX = giroCabezaX,
                 giroCabezaY = giroCabezaY,
                 cierreOjoIzquierdo = cierreIzq.coerceIn(0f, 1f),
@@ -305,45 +312,48 @@ class MotorCamaraOcular(
         )
     }
 
-    private fun calcularRatioIris(
+    // Normaliza la posición del iris entre las comisuras y párpados del ojo
+    private fun calcularProporcionIris(
         irisX: Float,
         irisY: Float,
-        extX: Float,
-        intX: Float,
-        supY: Float,
-        infY: Float
+        externoX: Float,
+        internoX: Float,
+        superiorY: Float,
+        inferiorY: Float
     ): Pair<Float, Float> {
-        val minX = minOf(extX, intX)
-        val maxX = maxOf(extX, intX)
-        val anchoOjo = (maxX - minX).coerceAtLeast(0.005f)
-        val ratioX = (((irisX - minX) / anchoOjo) - 0.5f) * 2.4f
+        val minimoX = minOf(externoX, internoX)
+        val maximoX = maxOf(externoX, internoX)
+        val anchoOjo = (maximoX - minimoX).coerceAtLeast(0.005f)
+        val proporcionX = (((irisX - minimoX) / anchoOjo) - 0.5f) * 2.4f
 
-        val minY = minOf(supY, infY)
-        val maxY = maxOf(supY, infY)
-        val altoOjo = (maxY - minY).coerceAtLeast(0.004f)
-        val ratioY = (((irisY - minY) / altoOjo) - 0.5f) * 2.0f
+        val minimoY = minOf(superiorY, inferiorY)
+        val maximoY = maxOf(superiorY, inferiorY)
+        val altoOjo = (maximoY - minimoY).coerceAtLeast(0.004f)
+        val proporcionY = (((irisY - minimoY) / altoOjo) - 0.5f) * 2.0f
 
-        return ratioX.coerceIn(-1f, 1f) to ratioY.coerceIn(-1f, 1f)
+        return proporcionX.coerceIn(-1f, 1f) to proporcionY.coerceIn(-1f, 1f)
     }
 
-    private fun calcularCierrePorLandmarks(
+    // Calcula el grado de cierre ocular mediante la geometría de puntos faciales
+    private fun calcularCierrePorPuntosFaciales(
         puntos: List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>,
         esIzquierdo: Boolean
     ): Float {
         if (puntos.size < 400) return 0f
-        val (sup, inf, izq, der) = if (esIzquierdo) {
+        val (superior, inferior, izquierdo, derecho) = if (esIzquierdo) {
             listOf(puntos[159], puntos[145], puntos[33], puntos[133])
         } else {
             listOf(puntos[386], puntos[374], puntos[362], puntos[263])
         }
-        val apertura = kotlin.math.abs(inf.y() - sup.y())
-        val ancho = kotlin.math.abs(der.x() - izq.x()).coerceAtLeast(0.01f)
-        val ear = apertura / ancho
-        // EAR típico abierto ~0.26+, cerrado < 0.14
-        return (1f - ((ear - 0.10f) / 0.16f)).coerceIn(0f, 1f)
+        val apertura = kotlin.math.abs(inferior.y() - superior.y())
+        val ancho = kotlin.math.abs(derecho.x() - izquierdo.x()).coerceAtLeast(0.01f)
+        val relacionApertura = apertura / ancho
+        // Convierte la relación de apertura en un cierre normalizado
+        return (1f - ((relacionApertura - 0.10f) / 0.16f)).coerceIn(0f, 1f)
     }
 
     companion object {
+        // Ruta del modelo local de puntos faciales empaquetado en recursos
         const val RUTA_MODELO_LOCAL = "face_landmarker.task"
     }
 }

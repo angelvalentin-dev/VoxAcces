@@ -12,14 +12,16 @@ import androidx.media3.common.util.UnstableApi
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-// Adaptador Media3 que expone el reproductor a la sesión multimedia del sistema
+// Adapta el controlador TTS a la sesión multimedia del sistema
 @UnstableApi
-class TtsMediaPlayer(
+class ReproductorMultimediaTts(
     private val controladorTTS: ControladorTTS
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
 
+    // Título mostrado en la notificación y controles multimedia del sistema
     private var tituloArticulo: String = "VoxAccess"
 
+    // Invalida el estado del reproductor en el hilo principal
     fun actualizarDesdeEstado() {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             invalidateState()
@@ -30,11 +32,13 @@ class TtsMediaPlayer(
         }
     }
 
+    // Actualiza el título del artículo mostrado y refresca la sesión multimedia
     fun fijarTituloArticulo(titulo: String) {
         this.tituloArticulo = titulo.ifBlank { "VoxAccess" }
         actualizarDesdeEstado()
     }
 
+    // Construye la instantánea de estado que Media3 expone al sistema
     override fun getState(): State {
         val estadoActual = controladorTTS.estado.value
         val comandos = Player.Commands.Builder()
@@ -99,6 +103,7 @@ class TtsMediaPlayer(
             .build()
     }
 
+    // Procesa solicitudes de reproducir o pausar desde controles multimedia externos
     override fun handleSetPlayWhenReady(reproducirCuandoListo: Boolean): ListenableFuture<*> {
         if (reproducirCuandoListo) {
             controladorTTS.reproducir()
@@ -108,12 +113,14 @@ class TtsMediaPlayer(
         return Futures.immediateVoidFuture()
     }
 
+    // Detiene la lectura y cierra limpiamente el servicio de segundo plano
     override fun handleStop(): ListenableFuture<*> {
         controladorTTS.pausar()
         com.voxaccess.app.service.ServicioLectura.instanciaActiva?.detenerServicioLimpiamente()
         return Futures.immediateVoidFuture()
     }
 
+    // Traduce saltos multimedia a navegación por oración anterior o siguiente
     override fun handleSeek(
         indiceElementoMultimedia: Int,
         posicionMilisegundos: Long,
@@ -128,6 +135,7 @@ class TtsMediaPlayer(
         return Futures.immediateVoidFuture()
     }
 
+    // Aplica cambios de velocidad recibidos desde controles multimedia del sistema
     override fun handleSetPlaybackParameters(
         parametrosReproduccion: PlaybackParameters
     ): ListenableFuture<*> {

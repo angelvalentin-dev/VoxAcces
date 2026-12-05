@@ -1,19 +1,20 @@
 package com.voxaccess.core.model
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+// Enumera las capas o fuentes usadas al extraer un artículo
 @Serializable
 enum class FuenteExtraccion {
     JSON_LD,
     READABILITY,
     COMBINADA,
-    FALLBACK,
+    @SerialName("FALLBACK")
+    RESPALDO,
     TEXTO_DIRECTO
 }
 
-/**
- * Contenido extraído y procesado de un artículo web.
- */
+// Modela un artículo web extraído, segmentado y listo para lectura
 @Serializable
 data class ArticuloWeb(
     val id: String,
@@ -29,5 +30,6 @@ data class ArticuloWeb(
     val tiempoDescargaMs: Long = 0L,
     val totalPalabras: Int = 0,
     val tieneTablasAccesibles: Boolean = false,
-    val fechaGuardadoEpochMs: Long = System.currentTimeMillis()
+    @SerialName("fechaGuardadoEpochMs")
+    val fechaGuardadoMs: Long = System.currentTimeMillis()
 )

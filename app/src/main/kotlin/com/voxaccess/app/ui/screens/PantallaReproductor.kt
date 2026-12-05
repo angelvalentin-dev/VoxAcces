@@ -56,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxaccess.app.audio.EstadoReproductor
 import com.voxaccess.app.eyetracking.ControladorFijacionOcular
-import com.voxaccess.app.ui.components.VoxHeader
+import com.voxaccess.app.ui.components.EncabezadoVox
 import com.voxaccess.app.ui.eyetracking.CapaCursorOcular
 import com.voxaccess.app.ui.eyetracking.ControlesDesplazamientoOcular
 import com.voxaccess.app.ui.eyetracking.LocalContextoOcular
@@ -67,7 +67,7 @@ import com.voxaccess.core.model.Oracion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-// Comprueba si la exploración táctil de TalkBack está activa
+// Observa si la exploración táctil de TalkBack permanece activa
 @Composable
 private fun recordarExploracionTactilActiva(): Boolean {
     val contexto = LocalContext.current
@@ -85,10 +85,10 @@ private fun recordarExploracionTactilActiva(): Boolean {
     return activa
 }
 
-// Pantalla del reproductor de audio con gestos y controles accesibles
+// Pantalla del reproductor con gestos, controles accesibles y zonas oculares
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ReproductorScreen(
+fun PantallaReproductor(
     estado: EstadoReproductor,
     tituloArticulo: String,
     oraciones: List<Oracion>,
@@ -117,7 +117,7 @@ fun ReproductorScreen(
     val lectorActivo = recordarExploracionTactilActiva()
     var mostrarListaOraciones by remember { mutableStateOf(false) }
 
-    // Umbral de deslizamiento independiente de la densidad de pantalla
+    // Umbral de arrastre táctil ajustado a la densidad de pantalla
     val umbralDeslizamiento = with(LocalDensity.current) { 56.dp.toPx() }
 
     Column(
@@ -125,9 +125,9 @@ fun ReproductorScreen(
             .fillMaxSize()
             .background(colores.fondo)
     ) {
-        VoxHeader(subtitulo = "Reproductor")
+        EncabezadoVox(subtitulo = "Reproductor")
 
-        // Indicador del estado de reproducción y botón para abrir la lista de oraciones
+        // Barra superior con estado de reproducción y acceso al listado
         Row(
             modifier = Modifier
                 .padding(horizontal = 24.dp, vertical = 8.dp)
@@ -209,7 +209,7 @@ fun ReproductorScreen(
             }
         }
 
-        // Área de lectura con soporte para gestos y accesibilidad
+        // Tarjeta central con oración activa, gestos táctiles y acciones TalkBack
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -304,7 +304,7 @@ fun ReproductorScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Costado izquierdo: zona sensible ocular para retroceder oración (o ícono de gesto táctil)
+                // Costado izquierdo para retroceder de oración mediante mirada
                 if (ocularActivo) {
                     ZonaLateralOcular(
                         id = "reproductor_costado_anterior",
@@ -326,8 +326,7 @@ fun ReproductorScreen(
                     )
                 }
 
-                // Oración activa (sin liveRegion: TalkBack no debe leerla encima de la voz de la app;
-                // sin blancoOcular para que mirar el texto al leer no cause Toque de Midas)
+                // Texto central libre de fijación para leer sin disparos accidentales
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -397,7 +396,7 @@ fun ReproductorScreen(
                     }
                 }
 
-                // Costado derecho: zona sensible ocular para avanzar oración (o ícono de gesto táctil)
+                // Costado derecho para avanzar de oración mediante mirada
                 if (ocularActivo) {
                     ZonaLateralOcular(
                         id = "reproductor_costado_siguiente",
@@ -421,7 +420,7 @@ fun ReproductorScreen(
             }
         }
 
-        // Controles con botones accesibles alternativos a gestos y compatibles con seguimiento ocular
+        // Botonera accesible para pausa, navegación de oraciones y velocidad
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -486,7 +485,7 @@ fun ReproductorScreen(
             }
         }
 
-        // Indicaciones de control: seguimiento ocular, TalkBack o gestos visuales
+        // Ayuda contextual según el modo de interacción activo
         if (ocularActivo) {
             Column(
                 modifier = Modifier
@@ -567,7 +566,7 @@ fun ReproductorScreen(
         }
     }
 
-    // Ventana modal con la lista de oraciones del artículo
+    // Hoja inferior con el índice completo de oraciones del artículo
     if (mostrarListaOraciones && oraciones.isNotEmpty()) {
         val estadoLista = rememberLazyListState(
             initialFirstVisibleItemIndex = estado.indiceOracionActual.coerceIn(0, oraciones.lastIndex)
@@ -724,6 +723,7 @@ fun ReproductorScreen(
     }
 }
 
+// Dibuja una zona lateral del reproductor para cambiar oración con mirada
 @Composable
 private fun ZonaLateralOcular(
     id: String,
@@ -784,6 +784,7 @@ private fun ZonaLateralOcular(
     }
 }
 
+// Dibuja un botón de control inferior accesible y operable por mirada
 @Composable
 private fun BotonControl(
     idOcular: String,

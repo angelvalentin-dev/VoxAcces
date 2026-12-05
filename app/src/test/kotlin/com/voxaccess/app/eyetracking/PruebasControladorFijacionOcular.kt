@@ -6,14 +6,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ControladorFijacionOcularTest {
+// Pruebas unitarias para selección por fijación ocular y doble confirmación
+class PruebasControladorFijacionOcular {
 
-    private val configDefecto = ConfiguracionSeguimientoOcular(
+    // Configuración base compartida por los casos de prueba
+    private val configuracionDefecto = ConfiguracionSeguimientoOcular(
         activo = true,
         tiempoFijacionMs = 700,
         dobleConfirmacionDelicada = true
     )
 
+    // Comprueba que la fijación prolongada dispare el control al completarse
     @Test
     fun fijacionActivaControlTrasTiempoConfigurado() {
         var activaciones = 0
@@ -27,18 +30,19 @@ class ControladorFijacionOcularTest {
             )
         )
 
-        val e1 = controlador.actualizar(200f, 150f, true, 0f, false, configDefecto, 20f, 1000L)
-        assertEquals("btn_play", e1.idBlancoEnfocado)
+        val estadoUno = controlador.actualizar(200f, 150f, true, 0f, false, configuracionDefecto, 20f, 1000L)
+        assertEquals("btn_play", estadoUno.idBlancoEnfocado)
         assertEquals(0, activaciones)
 
-        val e2 = controlador.actualizar(200f, 150f, true, 0f, false, configDefecto, 20f, 1350L)
-        assertEquals(0.5f, e2.progresoFijacion, 0.02f)
+        val estadoDos = controlador.actualizar(200f, 150f, true, 0f, false, configuracionDefecto, 20f, 1350L)
+        assertEquals(0.5f, estadoDos.progresoFijacion, 0.02f)
         assertEquals(0, activaciones)
 
-        controlador.actualizar(200f, 150f, true, 0f, false, configDefecto, 20f, 1720L)
+        controlador.actualizar(200f, 150f, true, 0f, false, configuracionDefecto, 20f, 1720L)
         assertEquals(1, activaciones)
     }
 
+    // Comprueba que el margen angular absorba desviaciones cercanas al borde
     @Test
     fun margenDeErrorAngularAbsorbeDesviacionCercanaAlBorde() {
         var activado = false
@@ -52,12 +56,13 @@ class ControladorFijacionOcularTest {
             )
         )
 
-        // 15 px fuera del borde izquierdo, dentro de la tolerancia de 24 px
-        controlador.actualizar(85f, 560f, true, 0f, false, configDefecto, 24f, 2000L)
-        controlador.actualizar(85f, 560f, true, 0f, false, configDefecto, 24f, 2750L)
+        // Apunta dentro del margen de tolerancia fuera del borde izquierdo
+        controlador.actualizar(85f, 560f, true, 0f, false, configuracionDefecto, 24f, 2000L)
+        controlador.actualizar(85f, 560f, true, 0f, false, configuracionDefecto, 24f, 2750L)
         assertTrue(activado)
     }
 
+    // Comprueba que una capa modal bloquee blancos de la pantalla inferior
     @Test
     fun capaModalBloqueaBlancosDePantallaPrincipal() {
         var fondoActivado = false
@@ -83,17 +88,18 @@ class ControladorFijacionOcularTest {
             )
         )
 
-        // Mirar el área del fondo mientras existe un modal abierto no debe disparar el fondo
-        controlador.actualizar(250f, 250f, true, 0f, false, configDefecto, 20f, 1000L)
-        controlador.actualizar(250f, 250f, true, 0f, false, configDefecto, 20f, 2000L)
+        // Verifica que mirar el fondo no active controles bloqueados
+        controlador.actualizar(250f, 250f, true, 0f, false, configuracionDefecto, 20f, 1000L)
+        controlador.actualizar(250f, 250f, true, 0f, false, configuracionDefecto, 20f, 2000L)
         assertEquals(false, fondoActivado)
 
-        // Mirar el botón del modal sí lo dispara
-        controlador.actualizar(700f, 650f, true, 0f, false, configDefecto, 20f, 2100L)
-        controlador.actualizar(700f, 650f, true, 0f, false, configDefecto, 20f, 2900L)
+        // Verifica que mirar el control del modal sí lo active
+        controlador.actualizar(700f, 650f, true, 0f, false, configuracionDefecto, 20f, 2100L)
+        controlador.actualizar(700f, 650f, true, 0f, false, configuracionDefecto, 20f, 2900L)
         assertTrue(modalActivado)
     }
 
+    // Comprueba que una acción delicada requiera confirmación por parpadeo largo
     @Test
     fun accionDelicadaPideDobleConfirmacionYSeEjecutaConParpadeoLargo() {
         var borrado = false
@@ -109,18 +115,19 @@ class ControladorFijacionOcularTest {
             )
         )
 
-        // Completar la fijación inicial NO borra todavía
-        controlador.actualizar(200f, 150f, true, 0f, false, configDefecto, 20f, 1000L)
-        val estadoConPendiente = controlador.actualizar(200f, 150f, true, 0f, false, configDefecto, 20f, 1750L)
+        // Comprueba que la primera fijación deje la acción en espera
+        controlador.actualizar(200f, 150f, true, 0f, false, configuracionDefecto, 20f, 1000L)
+        val estadoConPendiente = controlador.actualizar(200f, 150f, true, 0f, false, configuracionDefecto, 20f, 1750L)
         assertEquals(false, borrado)
         assertNotNull(estadoConPendiente.confirmacionPendiente)
 
-        // Un parpadeo largo sí ejecuta la acción y limpia la confirmación pendiente
-        val estadoTrasConfirmar = controlador.actualizar(200f, 150f, true, 1f, true, configDefecto, 20f, 2300L)
+        // Comprueba que el parpadeo largo ejecute y limpie la confirmación
+        val estadoTrasConfirmar = controlador.actualizar(200f, 150f, true, 1f, true, configuracionDefecto, 20f, 2300L)
         assertTrue(borrado)
         assertNull(estadoTrasConfirmar.confirmacionPendiente)
     }
 
+    // Comprueba que un pulsador externo confirme la acción delicada pendiente
     @Test
     fun pulsadorExternoConfirmaAccionDelicadaPendiente() {
         var ejecutado = false
@@ -135,8 +142,8 @@ class ControladorFijacionOcularTest {
             )
         )
 
-        controlador.actualizar(200f, 100f, true, 0f, false, configDefecto, 20f, 1000L)
-        controlador.actualizar(200f, 100f, true, 0f, false, configDefecto, 20f, 1750L)
+        controlador.actualizar(200f, 100f, true, 0f, false, configuracionDefecto, 20f, 1000L)
+        controlador.actualizar(200f, 100f, true, 0f, false, configuracionDefecto, 20f, 1750L)
         assertEquals(false, ejecutado)
 
         assertTrue(controlador.activarPorPulsadorExterno(2000L))

@@ -32,7 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.voxaccess.app.eyetracking.ControladorFijacionOcular
-import com.voxaccess.app.ui.components.VoxHeader
+import com.voxaccess.app.ui.components.EncabezadoVox
 import com.voxaccess.app.ui.eyetracking.CapaCursorOcular
 import com.voxaccess.app.ui.eyetracking.ControlesDesplazamientoOcular
 import com.voxaccess.app.ui.eyetracking.LocalContextoOcular
@@ -43,10 +43,10 @@ import com.voxaccess.app.ui.viewmodel.TipoErrorEntrada
 import com.voxaccess.core.repository.EtapaCarga
 import kotlinx.coroutines.launch
 
-// Pantalla de entrada para capturar enlaces, dictar por voz o pegar texto directo
+// Pantalla principal para capturar enlaces web, dictado o texto directo
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EntradaScreen(
+fun PantallaEntrada(
     cargando: Boolean,
     etapaCarga: EtapaCarga?,
     mensajeEstado: String,
@@ -69,12 +69,13 @@ fun EntradaScreen(
     val colores = TemaVox.colores
     val escala = TemaVox.escalaTexto
     val ocularActivo = LocalContextoOcular.current?.activo == true
-    val estadoScroll = rememberScrollState()
+    val estadoDesplazamiento = rememberScrollState()
     val alcanceCorrutina = rememberCoroutineScope()
     var mostrarModalOpciones by remember { mutableStateOf(false) }
     var mostrarModalTextoDirecto by remember { mutableStateOf(false) }
-    var textoDirectoBuffer by remember { mutableStateOf("") }
+    var textoDirectoTemporal by remember { mutableStateOf("") }
 
+    // Lee el texto actual almacenado en el portapapeles del dispositivo
     fun leerPortapapeles(): String {
         val portapapeles = contexto.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val recorte = portapapeles.primaryClip
@@ -94,21 +95,22 @@ fun EntradaScreen(
             .fillMaxSize()
             .background(colores.fondo)
     ) {
-        VoxHeader(subtitulo = "Entrada")
+        EncabezadoVox(subtitulo = "Entrada")
 
-        if (ocularActivo && estadoScroll.maxValue > 0) {
+        // Controles oculares para desplazar la vista cuando excede la pantalla
+        if (ocularActivo && estadoDesplazamiento.maxValue > 0) {
             ControlesDesplazamientoOcular(
                 prefijoId = "entrada_scroll",
-                puedeSubir = estadoScroll.value > 0,
-                puedeBajar = estadoScroll.value < estadoScroll.maxValue,
+                puedeSubir = estadoDesplazamiento.value > 0,
+                puedeBajar = estadoDesplazamiento.value < estadoDesplazamiento.maxValue,
                 alSubir = {
                     alcanceCorrutina.launch {
-                        estadoScroll.animateScrollTo((estadoScroll.value - 260).coerceAtLeast(0))
+                        estadoDesplazamiento.animateScrollTo((estadoDesplazamiento.value - 260).coerceAtLeast(0))
                     }
                 },
                 alBajar = {
                     alcanceCorrutina.launch {
-                        estadoScroll.animateScrollTo((estadoScroll.value + 260).coerceAtMost(estadoScroll.maxValue))
+                        estadoDesplazamiento.animateScrollTo((estadoDesplazamiento.value + 260).coerceAtMost(estadoDesplazamiento.maxValue))
                     }
                 }
             )
@@ -123,10 +125,10 @@ fun EntradaScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = maxHeight)
-                    .verticalScroll(estadoScroll)
+                    .verticalScroll(estadoDesplazamiento)
                     .padding(bottom = 16.dp)
             ) {
-                // Estado anunciado por TalkBack
+                // Región viva que anuncia el estado actual por TalkBack
                 Text(
                     text = mensajeEstado,
                     color = colores.textoPrincipal,
@@ -138,7 +140,7 @@ fun EntradaScreen(
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 )
 
-                // Confirmación de dirección dictada por voz (con botones Cargar o Editar)
+                // Tarjeta para confirmar o editar un enlace recién dictado
                 if (!urlDictadaPendiente.isNullOrBlank() && !cargando) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Column(
@@ -286,7 +288,7 @@ fun EntradaScreen(
                     }
                 }
 
-                // Acciones contextuales directas cuando ocurre un error
+                // Panel de acciones sugeridas cuando falla la carga anterior
                 if (tipoErrorEntrada != TipoErrorEntrada.NINGUNO && !cargando) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Column(
@@ -379,7 +381,7 @@ fun EntradaScreen(
                             Button(
                                 onClick = {
                                     alVibrarToque()
-                                    textoDirectoBuffer = leerPortapapeles()
+                                    textoDirectoTemporal = leerPortapapeles()
                                     mostrarModalTextoDirecto = true
                                 },
                                 colors = ButtonDefaults.buttonColors(
@@ -396,7 +398,7 @@ fun EntradaScreen(
                                         radioEsquina = 12.dp,
                                         alActivar = {
                                             alVibrarToque()
-                                            textoDirectoBuffer = leerPortapapeles()
+                                            textoDirectoTemporal = leerPortapapeles()
                                             mostrarModalTextoDirecto = true
                                         }
                                     )
@@ -438,7 +440,7 @@ fun EntradaScreen(
                 Spacer(modifier = Modifier.weight(1f))
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Tarjeta principal de captura (312 × 320 dp: blanco amplio ideal para fijación ocular)
+                // Tarjeta principal amplia para abrir métodos de captura
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -511,7 +513,7 @@ fun EntradaScreen(
                     }
                 }
 
-                // Botón accesible para cancelar descarga en curso
+                // Botón accesible para interrumpir la descarga activa
                 if (cargando) {
                     Spacer(modifier = Modifier.height(16.dp))
                     Button(
@@ -557,7 +559,7 @@ fun EntradaScreen(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // Indicador de estado
+                // Indicador visual del estado de preparación o carga
                 Row(
                     modifier = Modifier
                         .align(Alignment.CenterHorizontally)
@@ -586,7 +588,7 @@ fun EntradaScreen(
         }
     }
 
-    // Opciones de entrada al tocar o mirar la tarjeta
+    // Hoja inferior con los métodos disponibles para ingresar contenido
     if (mostrarModalOpciones) {
         ModalBottomSheet(
             onDismissRequest = { mostrarModalOpciones = false },
@@ -623,7 +625,7 @@ fun EntradaScreen(
                         modifier = Modifier.semantics { heading() }
                     )
 
-                    // Pegar enlace desde el portapapeles (acción delicada: doble confirmación ocular)
+                    // Opción para cargar el enlace copiado en el portapapeles
                     Button(
                         onClick = {
                             alVibrarToque()
@@ -667,7 +669,7 @@ fun EntradaScreen(
                         )
                     }
 
-                    // Dictar por voz
+                    // Opción para dictar una dirección web por voz
                     Button(
                         onClick = {
                             alVibrarToque()
@@ -707,12 +709,12 @@ fun EntradaScreen(
                         )
                     }
 
-                    // Pegar y leer texto directo (para sitios con JavaScript o acceso restringido)
+                    // Opción para pegar y escuchar texto sin descarga web
                     OutlinedButton(
                         onClick = {
                             alVibrarToque()
                             mostrarModalOpciones = false
-                            textoDirectoBuffer = leerPortapapeles()
+                            textoDirectoTemporal = leerPortapapeles()
                             mostrarModalTextoDirecto = true
                         },
                         shape = RoundedCornerShape(12.dp),
@@ -727,7 +729,7 @@ fun EntradaScreen(
                                 alActivar = {
                                     alVibrarToque()
                                     mostrarModalOpciones = false
-                                    textoDirectoBuffer = leerPortapapeles()
+                                    textoDirectoTemporal = leerPortapapeles()
                                     mostrarModalTextoDirecto = true
                                 }
                             )
@@ -748,7 +750,7 @@ fun EntradaScreen(
                         )
                     }
 
-                    // Escribir o editar el enlace manualmente (conserva el texto previo al ocurrir un error)
+                    // Campo editable para ingresar o corregir un enlace manualmente
                     OutlinedTextField(
                         value = textoEntrada,
                         onValueChange = alCambiarTextoEntrada,
@@ -844,7 +846,7 @@ fun EntradaScreen(
         }
     }
 
-    // Modal para pegar y leer texto directo sin evadir bloqueos
+    // Hoja inferior para pegar y escuchar texto sin conexión web
     if (mostrarModalTextoDirecto) {
         ModalBottomSheet(
             onDismissRequest = { mostrarModalTextoDirecto = false },
@@ -878,7 +880,7 @@ fun EntradaScreen(
                         OutlinedButton(
                             onClick = {
                                 alVibrarToque()
-                                textoDirectoBuffer = leerPortapapeles()
+                                textoDirectoTemporal = leerPortapapeles()
                             },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -891,7 +893,7 @@ fun EntradaScreen(
                                     radioEsquina = 12.dp,
                                     alActivar = {
                                         alVibrarToque()
-                                        textoDirectoBuffer = leerPortapapeles()
+                                        textoDirectoTemporal = leerPortapapeles()
                                     }
                                 )
                         ) {
@@ -907,8 +909,8 @@ fun EntradaScreen(
                     }
 
                     OutlinedTextField(
-                        value = textoDirectoBuffer,
-                        onValueChange = { textoDirectoBuffer = it },
+                        value = textoDirectoTemporal,
+                        onValueChange = { textoDirectoTemporal = it },
                         textStyle = TextStyle(
                             fontSize = 16.sp.escalar(escala),
                             color = colores.textoPrincipal
@@ -932,13 +934,13 @@ fun EntradaScreen(
 
                     Button(
                         onClick = {
-                            if (textoDirectoBuffer.isNotBlank()) {
+                            if (textoDirectoTemporal.isNotBlank()) {
                                 alVibrarToque()
                                 mostrarModalTextoDirecto = false
-                                alProcesarTextoDirecto(textoDirectoBuffer)
+                                alProcesarTextoDirecto(textoDirectoTemporal)
                             }
                         },
-                        enabled = textoDirectoBuffer.isNotBlank(),
+                        enabled = textoDirectoTemporal.isNotBlank(),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = colores.primario,
                             contentColor = colores.textoSobreAcento
@@ -951,15 +953,15 @@ fun EntradaScreen(
                                 id = "modal_texto_leer_ahora",
                                 etiqueta = "Leer texto ahora",
                                 capa = ControladorFijacionOcular.CAPA_MODAL,
-                                habilitado = textoDirectoBuffer.isNotBlank(),
+                                habilitado = textoDirectoTemporal.isNotBlank(),
                                 requiereDobleConfirmacion = hayArticuloGuardado,
                                 descripcionConfirmacion = "Se cargará el texto pegado y reemplazará el artículo abierto.",
                                 radioEsquina = 12.dp,
                                 alActivar = {
-                                    if (textoDirectoBuffer.isNotBlank()) {
+                                    if (textoDirectoTemporal.isNotBlank()) {
                                         alVibrarToque()
                                         mostrarModalTextoDirecto = false
-                                        alProcesarTextoDirecto(textoDirectoBuffer)
+                                        alProcesarTextoDirecto(textoDirectoTemporal)
                                     }
                                 }
                             )

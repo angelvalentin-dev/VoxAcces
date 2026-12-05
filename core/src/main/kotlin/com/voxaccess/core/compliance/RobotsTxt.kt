@@ -2,37 +2,34 @@ package com.voxaccess.core.compliance
 
 import java.net.URI
 
-/**
- * Evalúa el cumplimiento del protocolo de exclusión de robots (RFC 9309).
- */
+// Evalúa el cumplimiento del protocolo de exclusión de robots
 class RobotsTxt(private val reglasPorAgente: Map<String, List<ReglaRuta>>) {
 
+    // Almacena una regla individual de permiso o prohibición de ruta
     data class ReglaRuta(val esPermitido: Boolean, val prefijoRuta: String)
 
-    /**
-     * Indica si una ruta está permitida para VoxAccess o para agentes generales (*).
-     */
+    // Comprueba si una ruta está permitida para el agente indicado
     fun esRutaPermitida(ruta: String, agente: String = "VoxAccess"): Boolean {
         val rutaLimpia = if (ruta.startsWith("/")) ruta else "/$ruta"
 
-        // Reglas específicas para VoxAccess
+        // Evalúa primero reglas específicas para el agente actual
         reglasPorAgente[agente.lowercase()]?.let { reglas ->
             val resultado = evaluarReglas(reglas, rutaLimpia)
             if (resultado != null) return resultado
         }
 
-        // Reglas comodín para cualquier agente
+        // Evalúa reglas generales aplicables a cualquier agente
         reglasPorAgente["*"]?.let { reglas ->
             val resultado = evaluarReglas(reglas, rutaLimpia)
             if (resultado != null) return resultado
         }
 
-        // Sin reglas aplicables, se permite por defecto
+        // Permite el acceso cuando no existen reglas aplicables
         return true
     }
 
+    // Busca la regla coincidente más larga para la ruta dada
     private fun evaluarReglas(reglas: List<ReglaRuta>, ruta: String): Boolean? {
-        // Recorrido directo sin crear listas temporales: gana la regla coincidente más larga
         var mejorRegla: ReglaRuta? = null
         var mejorLongitud = -1
 
@@ -59,12 +56,11 @@ class RobotsTxt(private val reglasPorAgente: Map<String, List<ReglaRuta>>) {
     }
 
     companion object {
+        // Instancia vacía que permite el acceso a todas las rutas
         val PERMITIR_TODO = RobotsTxt(emptyMap())
 
-        /**
-         * Lee el contenido de un archivo robots.txt sin crear listas intermedias innecesarias.
-         */
-        fun parsear(contenido: String): RobotsTxt {
+        // Analiza el texto de un archivo robots.txt y genera sus reglas
+        fun analizar(contenido: String): RobotsTxt {
             val mapa = mutableMapOf<String, MutableList<ReglaRuta>>()
             val agentesActuales = mutableListOf<String>()
             var huboReglaEnGrupo = false
@@ -113,10 +109,11 @@ class RobotsTxt(private val reglasPorAgente: Map<String, List<ReglaRuta>>) {
             return RobotsTxt(mapa)
         }
 
+        // Construye la dirección del archivo robots.txt para el dominio dado
         fun obtenerUrlRobots(urlArticulo: String): String {
             val uri = URI(urlArticulo)
-            val puertoStr = if (uri.port != -1 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
-            return "${uri.scheme}://${uri.host}$puertoStr/robots.txt"
+            val textoPuerto = if (uri.port != -1 && uri.port != 80 && uri.port != 443) ":${uri.port}" else ""
+            return "${uri.scheme}://${uri.host}$textoPuerto/robots.txt"
         }
     }
 }

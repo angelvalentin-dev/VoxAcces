@@ -4,12 +4,15 @@ import org.jsoup.Jsoup
 import org.junit.Assert.*
 import org.junit.Test
 
-class ConversorTablasTest {
+// Pruebas unitarias para la conversión accesible de tablas HTML
+class PruebasConversorTablas {
 
+    // Instancia bajo prueba del conversor de tablas accesibles
     private val conversor = ConversorTablasAccesibles()
 
+    // Comprueba la transformación lineal de una tabla con título y encabezados
     @Test
-    fun testConversionTablaSecuencial_CP08() {
+    fun pruebaConversionTablaSecuencial_CP08() {
         val html = """
             <html>
             <body>
@@ -27,21 +30,22 @@ class ConversorTablasTest {
             </html>
         """.trimIndent()
 
-        val doc = Jsoup.parse(html)
-        val convertidas = conversor.convertirTablasEnDocumento(doc)
+        val documento = Jsoup.parse(html)
+        val convertidas = conversor.convertirTablasEnDocumento(documento)
 
         assertEquals(1, convertidas)
-        val p = doc.selectFirst("p.vox-tabla-accesible")
-        assertNotNull(p)
+        val parrafo = documento.selectFirst("p.vox-tabla-accesible")
+        assertNotNull(parrafo)
 
-        val texto = p!!.text()
+        val texto = parrafo!!.text()
         assertTrue(texto.contains("Tabla: Población de municipios (2 filas, 3 columnas)"))
         assertTrue(texto.contains("Fila 1: Municipio: Pénjamo; Población: 43,249; Altitud: 1,700 m"))
         assertTrue(texto.contains("Fila 2: Municipio: Irapuato; Población: 592,953; Altitud: 1,724 m"))
     }
 
+    // Comprueba la expansión correcta de celdas combinadas en filas y columnas
     @Test
-    fun testTablaConColspanYRowspan() {
+    fun pruebaTablaConCeldasCombinadas() {
         val html = """
             <html>
             <body>
@@ -55,18 +59,19 @@ class ConversorTablasTest {
             </html>
         """.trimIndent()
 
-        val doc = Jsoup.parse(html)
-        val convertidas = conversor.convertirTablasEnDocumento(doc)
+        val documento = Jsoup.parse(html)
+        val convertidas = conversor.convertirTablasEnDocumento(documento)
 
         assertEquals(1, convertidas)
-        val texto = doc.selectFirst("p.vox-tabla-accesible")!!.text()
+        val texto = documento.selectFirst("p.vox-tabla-accesible")!!.text()
         assertTrue(texto.contains("2 filas, 3 columnas"))
         assertTrue(texto.contains("Fila 1: Día: Lunes; Mañana: Matemáticas; Tarde: Física"))
         assertTrue(texto.contains("Fila 2: Día: Lunes; Mañana: Taller accesible; Tarde: Taller accesible"))
     }
 
+    // Verifica que las tablas marcadas solo para maquetación sean ignoradas
     @Test
-    fun testTablaDeMaquetacionSeIgnora() {
+    fun pruebaTablaDeMaquetacionSeIgnora() {
         val html = """
             <html>
             <body>
@@ -78,10 +83,10 @@ class ConversorTablasTest {
             </html>
         """.trimIndent()
 
-        val doc = Jsoup.parse(html)
-        val convertidas = conversor.convertirTablasEnDocumento(doc)
+        val documento = Jsoup.parse(html)
+        val convertidas = conversor.convertirTablasEnDocumento(documento)
 
         assertEquals(0, convertidas)
-        assertNull(doc.selectFirst("p.vox-tabla-accesible"))
+        assertNull(documento.selectFirst("p.vox-tabla-accesible"))
     }
 }

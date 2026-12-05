@@ -39,8 +39,8 @@ import com.voxaccess.app.audio.InformacionVoz
 import com.voxaccess.app.eyetracking.ConfiguracionSeguimientoOcular
 import com.voxaccess.app.eyetracking.ConstantesOculares
 import com.voxaccess.app.eyetracking.ControladorFijacionOcular
-import com.voxaccess.app.preferences.PreferenciasApp
-import com.voxaccess.app.ui.components.VoxHeader
+import com.voxaccess.app.preferences.PreferenciasAplicacion
+import com.voxaccess.app.ui.components.EncabezadoVox
 import com.voxaccess.app.ui.eyetracking.CapaCursorOcular
 import com.voxaccess.app.ui.eyetracking.ControlesDesplazamientoOcular
 import com.voxaccess.app.ui.eyetracking.LocalContextoOcular
@@ -50,10 +50,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-// Pantalla de configuración de voz, velocidad, accesibilidad visual y privacidad
+// Pantalla de configuración de voz, velocidad, accesibilidad visual y ocular
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AjustesScreen(
+fun PantallaAjustes(
     velocidadInicial: Float,
     hapticoActivo: Boolean,
     vozNaturalActiva: Boolean,
@@ -90,7 +90,7 @@ fun AjustesScreen(
     val colores = TemaVox.colores
     val escala = TemaVox.escalaTexto
     val ocularActivo = LocalContextoOcular.current?.activo == true
-    val estadoScroll = rememberScrollState()
+    val estadoDesplazamiento = rememberScrollState()
     val alcanceCorrutina = rememberCoroutineScope()
     var mostrarSelectorVoces by remember { mutableStateOf(false) }
     var mostrarConfirmacionBorrar by remember { mutableStateOf(false) }
@@ -100,21 +100,22 @@ fun AjustesScreen(
             .fillMaxSize()
             .background(colores.fondo)
     ) {
-        VoxHeader(subtitulo = "Ajustes")
+        EncabezadoVox(subtitulo = "Ajustes")
 
+        // Controles oculares para desplazarse por toda la lista de ajustes
         if (ocularActivo) {
             ControlesDesplazamientoOcular(
                 prefijoId = "ajustes_scroll",
-                puedeSubir = estadoScroll.value > 0,
-                puedeBajar = estadoScroll.value < estadoScroll.maxValue,
+                puedeSubir = estadoDesplazamiento.value > 0,
+                puedeBajar = estadoDesplazamiento.value < estadoDesplazamiento.maxValue,
                 alSubir = {
                     alcanceCorrutina.launch {
-                        estadoScroll.animateScrollTo((estadoScroll.value - 320).coerceAtLeast(0))
+                        estadoDesplazamiento.animateScrollTo((estadoDesplazamiento.value - 320).coerceAtLeast(0))
                     }
                 },
                 alBajar = {
                     alcanceCorrutina.launch {
-                        estadoScroll.animateScrollTo((estadoScroll.value + 320).coerceAtMost(estadoScroll.maxValue))
+                        estadoDesplazamiento.animateScrollTo((estadoDesplazamiento.value + 320).coerceAtMost(estadoDesplazamiento.maxValue))
                     }
                 }
             )
@@ -123,7 +124,7 @@ fun AjustesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(estadoScroll)
+                .verticalScroll(estadoDesplazamiento)
                 .padding(horizontal = 24.dp, vertical = 8.dp)
         ) {
             Text(
@@ -139,7 +140,7 @@ fun AjustesScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // 1. Selector de voz de lectura (separado del interruptor de voz natural)
+            // Sección de selección de voz del motor de síntesis
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = "Voz de lectura",
@@ -200,7 +201,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 2. Interruptor de voz natural en su propia fila independiente
+            // Interruptor independiente para priorizar voces de alta calidad
             FilaInterruptorAjuste(
                 idOcular = "ajustes_voz_natural",
                 titulo = "Priorizar voz natural",
@@ -216,10 +217,10 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 3. Velocidad inicial + botón accesible para restablecer a 1.5x
-            val enMinimoVelocidad = velocidadInicial <= PreferenciasApp.VELOCIDAD_MINIMA + 0.001f
-            val enMaximoVelocidad = velocidadInicial >= PreferenciasApp.VELOCIDAD_MAXIMA - 0.001f
-            val esVelocidadPorDefecto = abs(velocidadInicial - PreferenciasApp.VELOCIDAD_POR_DEFECTO) < 0.01f
+            // Control de velocidad inicial con restablecimiento rápido a 1.5x
+            val enMinimoVelocidad = velocidadInicial <= PreferenciasAplicacion.VELOCIDAD_MINIMA + 0.001f
+            val enMaximoVelocidad = velocidadInicial >= PreferenciasAplicacion.VELOCIDAD_MAXIMA - 0.001f
+            val esVelocidadPorDefecto = abs(velocidadInicial - PreferenciasAplicacion.VELOCIDAD_POR_DEFECTO) < 0.01f
 
             ControlIncrementoAccesible(
                 prefijoIdOcular = "ajustes_velocidad",
@@ -234,12 +235,12 @@ fun AjustesScreen(
                 escala = escala,
                 alDisminuir = {
                     alVibrarToque()
-                    val nuevaVelocidad = (velocidadInicial - 0.25f).coerceAtLeast(PreferenciasApp.VELOCIDAD_MINIMA)
+                    val nuevaVelocidad = (velocidadInicial - 0.25f).coerceAtLeast(PreferenciasAplicacion.VELOCIDAD_MINIMA)
                     alCambiarVelocidadInicial(nuevaVelocidad)
                 },
                 alAumentar = {
                     alVibrarToque()
-                    val nuevaVelocidad = (velocidadInicial + 0.25f).coerceAtMost(PreferenciasApp.VELOCIDAD_MAXIMA)
+                    val nuevaVelocidad = (velocidadInicial + 0.25f).coerceAtMost(PreferenciasAplicacion.VELOCIDAD_MAXIMA)
                     alCambiarVelocidadInicial(nuevaVelocidad)
                 }
             )
@@ -288,7 +289,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 4. Confirmación háptica (sin vibrar al desactivar para efecto inmediato)
+            // Interruptor de confirmación háptica con efecto inmediato
             FilaInterruptorAjuste(
                 idOcular = "ajustes_haptico",
                 titulo = "Confirmación háptica",
@@ -306,7 +307,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 5. Tamaño de textos
+            // Control del tamaño tipográfico de la interfaz
             val escalaActualNormalizada = normalizarEscalaTexto(escalaTexto)
             val porcentajeTexto = formatearPorcentajeTexto(escalaActualNormalizada)
             val porcentajeNumero = (escalaActualNormalizada * 100f).roundToInt()
@@ -335,7 +336,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 6. Colores de alto contraste
+            // Interruptor del modo visual de alto contraste
             FilaInterruptorAjuste(
                 idOcular = "ajustes_alto_contraste",
                 titulo = "Colores de alto contraste",
@@ -351,7 +352,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 7. Seguimiento ocular sin manos (MediaPipe Face Landmarker 100% local)
+            // Sección de configuración y calibración del seguimiento ocular local
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -396,7 +397,7 @@ fun AjustesScreen(
                     }
                 )
 
-                // Tiempo de fijación ocular (600 ms a 800 ms en saltos de 50 ms)
+                // Control del tiempo de fijación ocular en milisegundos
                 val tiempoMs = configuracionOcular.tiempoFijacionMs
                 ControlIncrementoAccesible(
                     prefijoIdOcular = "ajustes_ocular_fijacion",
@@ -419,7 +420,7 @@ fun AjustesScreen(
                     }
                 )
 
-                // Pausa y reanudación automática al apartar la vista
+                // Interruptor de pausa y reanudación automática por mirada
                 FilaInterruptorAjuste(
                     idOcular = "ajustes_ocular_pausa_mirada",
                     titulo = "Pausar al apartar la vista",
@@ -437,7 +438,7 @@ fun AjustesScreen(
                     }
                 )
 
-                // Doble confirmación anti-Toque de Midas
+                // Interruptor de doble confirmación en acciones delicadas
                 FilaInterruptorAjuste(
                     idOcular = "ajustes_ocular_doble_confirmacion",
                     titulo = "Doble confirmación delicada",
@@ -455,7 +456,7 @@ fun AjustesScreen(
                     }
                 )
 
-                // Sensibilidad del puntero ocular
+                // Control de sensibilidad del puntero ocular
                 val sensibilidadPorcentaje = (configuracionOcular.sensibilidad * 100f).roundToInt()
                 ControlIncrementoAccesible(
                     prefijoIdOcular = "ajustes_ocular_sensibilidad",
@@ -595,7 +596,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 8. Privacidad y datos locales
+            // Sección de privacidad y borrado de artículos locales
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -667,7 +668,7 @@ fun AjustesScreen(
 
             SeparadorAjustes(colores)
 
-            // 9. Reabrir guía de bienvenida
+            // Acceso para volver a abrir la guía de bienvenida
             OutlinedButton(
                 onClick = {
                     alVibrarToque()
@@ -707,7 +708,7 @@ fun AjustesScreen(
         }
     }
 
-    // Confirmación para borrar los artículos guardados (táctil y ocular)
+    // Diálogo de confirmación antes de eliminar artículos locales
     if (mostrarConfirmacionBorrar) {
         Dialog(
             onDismissRequest = { mostrarConfirmacionBorrar = false },
@@ -814,7 +815,7 @@ fun AjustesScreen(
         }
     }
 
-    // Selector de voces instaladas (100% navegable por mirada)
+    // Hoja inferior para elegir o probar voces instaladas del sistema
     if (mostrarSelectorVoces) {
         val estadoListaVoces = rememberLazyListState()
         val alcanceListaVoces = rememberCoroutineScope()
@@ -902,8 +903,8 @@ fun AjustesScreen(
                             },
                             alBajar = {
                                 alcanceListaVoces.launch {
-                                    val maxIdx = vocesDisponibles.size.coerceAtLeast(0)
-                                    val destino = (estadoListaVoces.firstVisibleItemIndex + 2).coerceAtMost(maxIdx)
+                                    val indiceMaximo = vocesDisponibles.size.coerceAtLeast(0)
+                                    val destino = (estadoListaVoces.firstVisibleItemIndex + 2).coerceAtMost(indiceMaximo)
                                     estadoListaVoces.animateScrollToItem(destino)
                                 }
                             }
@@ -937,7 +938,7 @@ fun AjustesScreen(
                             modifier = Modifier.fillMaxHeight(0.6f),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            // Opción fija al inicio: Usar voz predeterminada del sistema
+                            // Opción inicial fija para usar la voz predeterminada
                             item(key = "voz_predeterminada_sistema") {
                                 val predeterminadaActiva = idVozSeleccionada.isBlank()
                                 Row(
@@ -1156,7 +1157,7 @@ fun AjustesScreen(
                                             )
                                         }
 
-                                        // Botón para escuchar una muestra corta antes de elegir
+                                        // Botón para escuchar una muestra corta de esta voz
                                         IconButton(
                                             onClick = {
                                                 alVibrarToque()
@@ -1197,6 +1198,7 @@ fun AjustesScreen(
     }
 }
 
+// Dibuja una línea divisoria espaciada entre secciones de ajustes
 @Composable
 private fun SeparadorAjustes(colores: PaletaColoresVox) {
     Spacer(modifier = Modifier.height(24.dp))
@@ -1204,6 +1206,7 @@ private fun SeparadorAjustes(colores: PaletaColoresVox) {
     Spacer(modifier = Modifier.height(24.dp))
 }
 
+// Configura los colores accesibles del interruptor según el tema activo
 @Composable
 private fun coloresInterruptor(colores: PaletaColoresVox): SwitchColors {
     return SwitchDefaults.colors(
@@ -1215,6 +1218,7 @@ private fun coloresInterruptor(colores: PaletaColoresVox): SwitchColors {
     )
 }
 
+// Renderiza una fila de ajuste booleano con etiqueta, estado e interruptor
 @Composable
 private fun FilaInterruptorAjuste(
     idOcular: String,
@@ -1276,6 +1280,7 @@ private fun FilaInterruptorAjuste(
     }
 }
 
+// Renderiza un control numérico accesible con botones grandes de incremento
 @Composable
 private fun ControlIncrementoAccesible(
     prefijoIdOcular: String,
@@ -1291,7 +1296,7 @@ private fun ControlIncrementoAccesible(
     alDisminuir: () -> Unit,
     alAumentar: () -> Unit
 ) {
-    // Limita la escala del indicador numérico para no chocar con los botones laterales en 360dp al 200%
+    // Acota la escala numérica para evitar solapamientos en pantallas angostas
     val escalaIndicador = escala.coerceAtMost(1.3f)
 
     Column(modifier = Modifier.fillMaxWidth()) {

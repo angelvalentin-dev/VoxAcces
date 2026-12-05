@@ -7,8 +7,10 @@ import com.voxaccess.core.segmentation.ProcesadorSSML
 import org.jsoup.Jsoup
 import java.util.UUID
 
-class ExtraccionFallidaException(mensaje: String) : Exception(mensaje)
+// Señala que no se pudo extraer un artículo legible del contenido recibido
+class ExcepcionExtraccionFallida(mensaje: String) : Exception(mensaje)
 
+// Coordina la extracción por capas usando JSON-LD, tablas accesibles y Readability
 class ExtractorTresCapas(
     private val extractorJsonLd: ExtractorJsonLd = ExtractorJsonLd(),
     private val conversorTablas: ConversorTablasAccesibles = ConversorTablasAccesibles(),
@@ -17,23 +19,25 @@ class ExtractorTresCapas(
 ) {
 
     companion object {
-        private val REGEX_ESPACIOS = Regex("\\s+")
-        private val REGEX_SALTOS_PARRAFO = Regex("\\r?\\n\\s*\\r?\\n+")
+        // Expresiones para contar palabras y dividir texto directo en párrafos
+        private val EXPRESION_ESPACIOS = Regex("\\s+")
+        private val EXPRESION_SALTOS_PARRAFO = Regex("\\r?\\n\\s*\\r?\\n+")
     }
 
+    // Extrae metadatos, contenido limpio y oraciones SSML desde código HTML
     fun extraerArticulo(
         html: String,
         urlOriginal: String,
         tiempoDescargaMs: Long = 0L
     ): ArticuloWeb {
-        val doc = Jsoup.parse(html, urlOriginal)
+        val documento = Jsoup.parse(html, urlOriginal)
 
-        // Capa 1: metadatos estructurados JSON-LD
-        val datosJsonLd = extractorJsonLd.extraer(doc)
+        // Capa 1: analiza metadatos estructurados en bloques JSON-LD
+        val datosJsonLd = extractorJsonLd.extraer(documento)
 
         val idiomaDetectado = datosJsonLd?.idioma
-            ?: doc.selectFirst("html")?.attr("lang")?.take(2)?.lowercase()
-            ?: doc.selectFirst("meta[http-equiv=content-language]")?.attr("content")?.take(2)?.lowercase()
+            ?: documento.selectFirst("html")?.attr("lang")?.take(2)?.lowercase()
+            ?: documento.selectFirst("meta[http-equiv=content-language]")?.attr("content")?.take(2)?.lowercase()
             ?: "es"
 
         var titulo = datosJsonLd?.titulo
@@ -45,18 +49,18 @@ class ExtractorTresCapas(
         var textoCompleto = ""
         var huboTablas = false
 
-        // Caso 1: JSON-LD trae el cuerpo completo del artículo
-        val bodyJsonLd = datosJsonLd?.cuerpoArticulo
-        if (!bodyJsonLd.isNullOrEmpty() && bodyJsonLd.length >= 300) {
+        // Usa el cuerpo de JSON-LD cuando contiene un artículo completo
+        val cuerpoJsonLd = datosJsonLd?.cuerpoArticulo
+        if (!cuerpoJsonLd.isNullOrEmpty() && cuerpoJsonLd.length >= 300) {
             fuente = FuenteExtraccion.JSON_LD
-            textoCompleto = bodyJsonLd
+            textoCompleto = cuerpoJsonLd
             if (titulo.isNullOrBlank()) {
-                titulo = doc.title().ifBlank { "Artículo web" }
+                titulo = documento.title().ifBlank { "Artículo web" }
             }
 
             var indiceGlobal = 1
 
-            // El título se lee como primera oración
+            // Inserta el título como primera oración encabezada
             todasLasOraciones.addAll(
                 procesadorSSML.procesarTexto(
                     texto = titulo,
@@ -67,32 +71,32 @@ class ExtractorTresCapas(
             )
             indiceGlobal += todasLasOraciones.size
 
-            // Segmentar el cuerpo del artículo
+            // Segmenta el cuerpo del artículo en oraciones con marcado SSML
             val oracionesCuerpo = procesadorSSML.procesarTexto(
-                texto = bodyJsonLd,
+                texto = cuerpoJsonLd,
                 idioma = idiomaDetectado,
                 indiceInicial = indiceGlobal
             )
             todasLasOraciones.addAll(oracionesCuerpo)
         } else {
-            // Caso 2: Jsoup, conversión de tablas y Readability
+            // Capa 2: convierte tablas accesibles y extrae contenido con Readability
             fuente = FuenteExtraccion.READABILITY
-            val docParaReadability = doc.clone()
+            val documentoParaReadability = documento.clone()
 
-            // Convertir tablas HTML en texto accesible
-            val tablasModificadas = conversorTablas.convertirTablasEnDocumento(docParaReadability)
+            // Transforma tablas HTML en texto lineal comprensible
+            val tablasModificadas = conversorTablas.convertirTablasEnDocumento(documentoParaReadability)
             huboTablas = tablasModificadas > 0
 
-            // Extraer el contenido principal
-            val contenidoReadability = extractorReadability.extraer(docParaReadability, urlOriginal)
+            // Extrae el texto principal libre de elementos de ruido
+            val contenidoReadability = extractorReadability.extraer(documentoParaReadability, urlOriginal)
 
             if (titulo.isNullOrBlank()) {
-                titulo = contenidoReadability.titulo.ifBlank { doc.title().ifBlank { "Artículo web" } }
+                titulo = contenidoReadability.titulo.ifBlank { documento.title().ifBlank { "Artículo web" } }
             }
 
             var indiceGlobal = 1
 
-            // El título se lee como primera oración
+            // Inserta el título como primera oración encabezada
             todasLasOraciones.addAll(
                 procesadorSSML.procesarTexto(
                     texto = titulo,
@@ -103,7 +107,7 @@ class ExtractorTresCapas(
             )
             indiceGlobal += todasLasOraciones.size
 
-            // Procesar párrafos y tablas
+            // Procesa cada párrafo y tabla convertida en oraciones reproducibles
             for (parrafo in contenidoReadability.subtitulosYParrafos) {
                 val oracionesParrafo = procesadorSSML.procesarTexto(
                     texto = parrafo.texto,
@@ -119,11 +123,11 @@ class ExtractorTresCapas(
             textoCompleto = contenidoReadability.textoPlano
         }
 
-        val totalPalabras = textoCompleto.split(REGEX_ESPACIOS).count { it.isNotBlank() }
+        val totalPalabras = textoCompleto.split(EXPRESION_ESPACIOS).count { it.isNotBlank() }
 
-        // Validar contenido mínimo: portada o página vacía
+        // Verifica que exista contenido suficiente para considerarse un artículo legible
         if (totalPalabras < 25 && todasLasOraciones.size <= 2) {
-            throw ExtraccionFallidaException(
+            throw ExcepcionExtraccionFallida(
                 "No se encontró un artículo legible en este enlace. La página puede requerir JavaScript o ser una portada."
             )
         }
@@ -131,7 +135,7 @@ class ExtractorTresCapas(
         return ArticuloWeb(
             id = UUID.nameUUIDFromBytes(urlOriginal.toByteArray()).toString(),
             urlOriginal = urlOriginal,
-            urlCanonica = doc.selectFirst("link[rel=canonical]")?.attr("href")?.ifBlank { null } ?: urlOriginal,
+            urlCanonica = documento.selectFirst("link[rel=canonical]")?.attr("href")?.ifBlank { null } ?: urlOriginal,
             titulo = titulo ?: "Artículo web",
             autor = autor,
             fechaPublicacion = fecha,
@@ -145,10 +149,7 @@ class ExtractorTresCapas(
         )
     }
 
-    /**
-     * Construye un artículo reproducible directamente desde texto pegado por el usuario,
-     * útil cuando un sitio depende de JavaScript o restringe la descarga automática.
-     */
+    // Construye un artículo reproducible directamente desde texto ingresado por el usuario
     fun extraerDesdeTextoDirecto(
         texto: String,
         tituloOpcional: String? = null,
@@ -156,13 +157,13 @@ class ExtractorTresCapas(
     ): ArticuloWeb {
         val limpio = texto.trim()
         if (limpio.isEmpty()) {
-            throw ExtraccionFallidaException(
+            throw ExcepcionExtraccionFallida(
                 "El texto pegado está vacío. Pega o escribe el contenido que deseas escuchar."
             )
         }
 
-        val parrafos = limpio.split(REGEX_SALTOS_PARRAFO)
-            .map { REGEX_ESPACIOS.replace(it, " ").trim() }
+        val parrafos = limpio.split(EXPRESION_SALTOS_PARRAFO)
+            .map { EXPRESION_ESPACIOS.replace(it, " ").trim() }
             .filter { it.isNotEmpty() }
 
         val todasLasOraciones = mutableListOf<Oracion>()
@@ -174,6 +175,7 @@ class ExtractorTresCapas(
             }
             ?: "Texto pegado"
 
+        // Segmenta cada párrafo pegado en oraciones individuales con SSML
         for (parrafo in parrafos) {
             val oracionesParrafo = procesadorSSML.procesarTexto(
                 texto = parrafo,
@@ -185,13 +187,13 @@ class ExtractorTresCapas(
         }
 
         if (todasLasOraciones.isEmpty()) {
-            throw ExtraccionFallidaException(
+            throw ExcepcionExtraccionFallida(
                 "No se encontraron oraciones legibles en el texto ingresado."
             )
         }
 
         val textoCompleto = parrafos.joinToString("\n\n")
-        val totalPalabras = textoCompleto.split(REGEX_ESPACIOS).count { it.isNotBlank() }
+        val totalPalabras = textoCompleto.split(EXPRESION_ESPACIOS).count { it.isNotBlank() }
 
         return ArticuloWeb(
             id = UUID.nameUUIDFromBytes("texto_directo:$textoCompleto".toByteArray()).toString(),
